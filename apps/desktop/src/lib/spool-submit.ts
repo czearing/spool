@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdir, rm, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { readAgentSource, withAgentLock } from "./agents";
-import { readSharedPrompt, sharedPromptFile } from "./shared-prompts";
 import { hasCode } from "./file-snapshot";
 import { publishJson, readOptionalJson } from "./spool-publish";
 import { ensureTaskRuntime } from "./task-runtime";
@@ -61,8 +60,7 @@ export async function submitSpoolTask(root: string, input: unknown): Promise<Cre
   const draft = validateSubmission(input), id = `manual-${draft.requestId}`;
   const fingerprint = createHash("sha256").update(JSON.stringify(draft)).digest("hex");
   return withAgentLock(root, draft.agent, async () => {
-    const { source } = await readAgentSource(root, draft.agent), shared = sharedPromptFile(source);
-    if (shared) await readSharedPrompt(shared);
+    await readAgentSource(root, draft.agent);
     const file = journalPath(root, draft.requestId), previous = await readOptionalJson(file);
     if (previous !== undefined) {
       const saved = journal(previous, id);
@@ -82,25 +80,9 @@ export async function submitSpoolTask(root: string, input: unknown): Promise<Cre
     if (draft.model && capability.taskModelVersion !== 1) {
       throw new TaskSubmissionError("This Spool daemon does not support task model overrides. Update it before submitting an override.", 503, true);
     }
-    let workspace: string | null = null;
     const settings = await readOptionalJson(join(root, "spool.json"));
-    if (record(settings) && record(settings.copilotProviders) && settings.copilotProviders[draft.agent]) {
-      const configuration = await readOptionalJson(join(root, ".runner", "automation", "spool-runners.json"));
-      const registered = record(configuration) && record(configuration.agent_workspaces) && configuration.agent_workspaces[draft.agent];
-      if (typeof registered !== "string" || !isAbsolute(registered)) {
-        throw new TaskSubmissionError("Native agent has no registered control directory.", 503, true);
-      }
-      const directory = await stat(registered).catch(error => {
-        if (hasCode(error, "ENOENT") || hasCode(error, "ENOTDIR")) {
-          throw new TaskSubmissionError("Native agent control directory is unavailable.", 503, true);
-        }
-        throw error;
-      });
-      if (!directory.isDirectory()) throw new TaskSubmissionError("Native agent control directory is unavailable.", 503, true);
-      workspace = registered;
-    }
     const now = new Date().toISOString();
-    const task = { id, agent: draft.agent, title: draft.title, prompt: draft.prompt, ...(draft.model ? { model: draft.model } : {}), workspace,
+    const task = { id, agent: draft.agent, title: draft.title, prompt: draft.prompt, ...(draft.model ? { model: draft.model } : {}), workspace: null,
       independent_workspace: false, status: "incoming", session_id: null, created_at: now, updated_at: now,
       comments: [], cost: {}, error: null, turns: 0, interaction: { applied_requests: [draft.requestId] }, provider: null };
     const launch = await workspaceLaunch(root, draft, settings);

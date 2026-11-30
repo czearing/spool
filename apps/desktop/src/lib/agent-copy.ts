@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { link, lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AgentError, listAgents, readAgentPrompt, readAgentSource, withAgentLock } from "./agents";
+import { AgentError, listAgents, readAgentPrompt, readAgentSource, withAgentLock, withAgentFileLock } from "./agents";
 import { getProjects } from "./projects";
 import { hasCode } from "./file-snapshot";
 import { agentHeader } from "./agent-frontmatter";
-import { resolveSharedPrompt, sharedPromptFile, withPromptFileLock } from "./shared-prompts";
 
 export type CopyAgent = { name: string; sourceProject: string; sourceAgent: string; revision: string };
 export type AgentCatalog = { projects: { id: string; name: string; agents: string[]; error?: string }[] };
@@ -35,7 +34,7 @@ export async function copyAgent(target: string, input: unknown) {
   const directory = join(destination.root, "agents");
   if (!(await lstat(directory)).isDirectory()) throw new AgentError("Agent storage must be a regular directory.");
   const targetFile = join(directory, `${name}.md`);
-  return withPromptFileLock(targetFile, async () => {
+  return withAgentFileLock(targetFile, async () => {
     try { await lstat(targetFile); throw new AgentError("An agent with this name already exists. Choose another name.", 409); }
     catch (error) { if (!hasCode(error, "ENOENT")) throw error; }
     return withAgentLock(sourceProject.root, sourceAgent, async () => {
@@ -43,27 +42,22 @@ export async function copyAgent(target: string, input: unknown) {
       const document = await readAgentPrompt(sourceProject.root, sourceAgent);
       if (document.prompt.includes("\0")) throw new AgentError("The source agent has invalid instructions.");
       if (document.revision !== input.revision) throw new AgentError("Source instructions changed. Reload the preview before copying.", 409);
-      const reference = sharedPromptFile(source.source);
-      const sharedFile = reference ? (await resolveSharedPrompt(reference)).file : source.file;
-      const publish = async () => {
-        if ((await readAgentPrompt(sourceProject.root, sourceAgent)).revision !== input.revision)
+      const temporary = `${targetFile}.${randomUUID()}.tmp`;
+      try {
+        const newline = source.source.includes("\r\n") ? "\r\n" : "\n";
+        const header = agentHeader(source.source).text
+          .replace(/^[ \t]*default_workspace[ \t]*:[^\r\n]*(?:\r?\n|$)/gm, "").trim();
+        const content = `${header ? `---${newline}${header}${newline}---${newline}` : ""}${document.prompt}${document.prompt ? newline : ""}`;
+        if (Buffer.byteLength(content) > 131072) throw new AgentError("The copied prompt and settings exceed 128 KiB.", 413);
+        await writeFile(temporary, content, { flag: "wx", mode: 0o600 });
+        if ((await readAgentSource(sourceProject.root, sourceAgent)).source !== source.source)
           throw new AgentError("Source instructions changed. Reload the preview before copying.", 409);
-        const temporary = `${targetFile}.${randomUUID()}.tmp`;
-        try {
-          const newline = source.source.includes("\r\n") ? "\r\n" : "\n";
-          const header = agentHeader(source.source).text
-            .replace(/^[ \t]*(?:shared_prompt|default_workspace)[ \t]*:[^\r\n]*(?:\r?\n|$)/gm, "").trim();
-          const content = `${header ? `---${newline}${header}${newline}---${newline}` : ""}${document.prompt}${document.prompt ? newline : ""}`;
-          if (Buffer.byteLength(content) > 131072) throw new AgentError("The copied prompt and settings exceed 128 KiB.", 413);
-          await writeFile(temporary, content, { flag: "wx", mode: 0o600 });
-          await link(temporary, targetFile);
-          return { name, copied: true };
-        } catch (error) {
-          if (hasCode(error, "EEXIST")) throw new AgentError("An agent with this name already exists.", 409);
-          throw error;
-        } finally { await rm(temporary, { force: true }); }
-      };
-      return reference ? withPromptFileLock(sharedFile, publish) : publish();
+        await link(temporary, targetFile);
+        return { name, copied: true };
+      } catch (error) {
+        if (hasCode(error, "EEXIST")) throw new AgentError("An agent with this name already exists.", 409);
+        throw error;
+      } finally { await rm(temporary, { force: true }); }
     });
   });
 }

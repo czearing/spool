@@ -1,5 +1,24 @@
 # Repository MCP
 
+## Read-only PR feedback
+
+Run `node src\index.mjs --pr-feedback` to expose only `get_pr_feedback`.
+It accepts `{ "prUrls": ["https://github.com/OWNER/REPO/pull/123", "ado/pr/456", "pr789"] }`.
+Full Azure DevOps URLs, including `*.visualstudio.com`, are also supported.
+Short references use the existing PR updater's configured Azure DevOps repository;
+`PR_FEEDBACK_CONFIG` can select another updater configuration.
+
+The tool reuses the updater's Agency/reviewer filters, build classification and
+Azure DevOps reads. GitHub feedback is normalized into those same inputs.
+All applicable conflicts, failing builds and unresolved findings are returned
+together, including drafts, without dispatch cooldowns or reviewer quiet periods.
+Each finding retains the review text and tells the agent to investigate and verify it.
+Missing or inaccessible evidence is reported with `complete: false`, never as a
+clean bill of health. Authentication uses the existing `gh` and Azure CLI sign-ins.
+The tool never edits code or PRs, posts comments, resolves threads or requeues builds.
+
+## Repository operations
+
 The MCP validates requests on the host and executes 1JS source operations only
 inside explicitly registered Codespaces. Local directories contain connection
 configuration, logs and receipts, not source checkouts. Bohemia continues to

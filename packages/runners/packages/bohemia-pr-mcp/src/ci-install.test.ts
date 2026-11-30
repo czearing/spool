@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { installSteps, runInstall, runInstallStep, installIsRecorded, recordInstall } from "./ci-install.mjs";
+import { preserveFailedPnpmPatch } from "./pnpm-patch-recovery.mjs";
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) fs.rmSync(root, { recursive: true, force: true }); });
@@ -89,6 +90,59 @@ test("a failed reinstall invalidates its previous success receipt before any wor
     run: () => ({ status: 1, output: "failed reinstall" }),
   })).toThrow("failed reinstall");
   expect(installIsRecorded(f.root)).toBe(false);
+});
+
+test("a failed patched snapshot is preserved before one unchanged install retry", () => {
+  const f = fixture();
+  const snapshot = path.join(f.root, "node_modules", ".pnpm", "fixture@1.0.0_patch_hash=abc");
+  const target = path.join(snapshot, "node_modules", "fixture");
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, "partial.txt"), "partially patched");
+  const diagnostic = `[ERR_PNPM_PATCH_FAILED] Could not apply patch ${path.join(f.root, "fixture.patch")} to ${target}`;
+  const step = { command: "pnpm install --frozen-lockfile", displayName: "CI install", env: {} };
+  let attempts = 0, checks = 0;
+  runInstall(f.root, { steps: [step], beforeStep: () => { checks++; }, run: (root, actual) => {
+    expect(root).toBe(f.root);
+    expect(actual).toBe(step);
+    if (++attempts === 1) return { status: 1, output: diagnostic };
+    expect(fs.existsSync(snapshot)).toBe(false);
+    const recoveryRoot = path.join(f.root, "node_modules", ".ci-patch-recovery");
+    const recovery = path.join(recoveryRoot, fs.readdirSync(recoveryRoot)[0]);
+    expect(fs.readFileSync(path.join(recovery, path.basename(snapshot), "node_modules", "fixture", "partial.txt"), "utf8"))
+      .toBe("partially patched");
+    expect(JSON.parse(fs.readFileSync(path.join(recovery, "recovery.json"), "utf8")).diagnostic).toBe(diagnostic);
+    return { status: 0 };
+  } });
+  expect(attempts).toBe(2);
+  expect(checks).toBe(2);
+  expect(installIsRecorded(f.root)).toBe(true);
+});
+
+test("a second patch failure remains failed and never receives an install stamp", () => {
+  const f = fixture(), snapshot = path.join(f.root, "node_modules", ".pnpm", "fixture@1_patch_hash=abc");
+  const target = path.join(snapshot, "node_modules", "fixture");
+  let attempts = 0;
+  expect(() => runInstall(f.root, {
+    steps: [{ command: "pnpm install --frozen-lockfile", displayName: "CI install", env: {} }],
+    run: () => {
+      attempts++;
+      fs.mkdirSync(target, { recursive: true });
+      return { status: 1, output: `[ERR_PNPM_PATCH_FAILED] Could not apply patch fixture.patch to ${target}` };
+    },
+  })).toThrow("Preserved snapshot:");
+  expect(attempts).toBe(2);
+  expect(installIsRecorded(f.root)).toBe(false);
+});
+
+test("patch recovery refuses paths outside the exact failed patched-package snapshot", () => {
+  const f = fixture(), store = path.join(f.root, "node_modules", ".pnpm");
+  for (const target of [f.root, path.join(store, "..", "other"), path.join(store, "fixture@1", "node_modules", "fixture"),
+    path.join(store, "fixture@1_patch_hash=abc", "node_modules", "fixture", "nested")]) {
+    fs.mkdirSync(target, { recursive: true });
+    expect(preserveFailedPnpmPatch(f.root, `[ERR_PNPM_PATCH_FAILED] Could not apply patch fixture.patch to ${target}`)).toBeNull();
+    expect(fs.existsSync(target)).toBe(true);
+  }
+  expect(preserveFailedPnpmPatch(f.root, "unrelated install failure")).toBeNull();
 });
 
 test("reuse-only checks are read-only and require complete, current pnpm dependencies", () => {

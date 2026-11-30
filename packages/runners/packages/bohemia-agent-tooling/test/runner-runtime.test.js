@@ -127,6 +127,21 @@ test("stop waits for the current scan, releases ownership and allows a new insta
   assert.notEqual(replacement.status.instanceId, scanning.status.instanceId);
 });
 
+test("stop aborts non-polling remote runner work without terminating it", async t => {
+  const f = fixture(t, `
+    runner.publish({ detected: 0 });
+    await new Promise(resolve => runner.signal.addEventListener("abort", resolve, { once: true }));
+    appendFileSync(new URL("./finished.txt", import.meta.url), "drained\\n");
+  `);
+  const child = f.launch();
+  const running = await until(f.state, state => state.ready);
+  const exited = once(child, "exit");
+  await requestRunnerStop(f.runner.entry, running.pid);
+  await exited;
+  assert.equal(readFileSync(path.join(f.runner.directory, "finished.txt"), "utf8"), "drained\n");
+  assert.equal(child.exitCode, 0);
+});
+
 test("crashed fixture releases the OS lock and stale PID cannot prevent replacement", async t => {
   const f = fixture(t, `
     if (process.env.FIXTURE_CRASH === "yes") process.exit(19);
@@ -202,3 +217,39 @@ test("observations expose in-flight work without advancing successful scan times
   assert.equal(state.ready, false);
   await until(f.state, value => value.ready);
 });
+
+for (const code of ["EPERM", "EBUSY"]) {
+  test(`${code} status contention cannot abort work and retries publish the latest outcome`, async t => {
+    const f = fixture(t, `
+      const { default: fs } = await import("node:fs");
+      const { syncBuiltinESMExports } = await import("node:module");
+      runner.publish({ detected: 0 });
+      const rename = fs.renameSync;
+      fs.renameSync = (source, target) => {
+        if (target.endsWith("status.json")) throw Object.assign(new Error("status locked"), { code: "${code}" });
+        return rename(source, target);
+      };
+      syncBuiltinESMExports();
+      try {
+        await runner.poll({ once: true, intervalMs: 10000, scan: async () => {
+          runner.observe({ preparation: { message: "Preparing review" } });
+          appendFileSync(new URL("./finished.txt", import.meta.url), "handed off\\n");
+          return { detected: 1, delivered: true, preparation: null };
+        } });
+      } finally {
+        fs.renameSync = rename;
+        syncBuiltinESMExports();
+      }
+      await new Promise(resolve => runner.signal.addEventListener("abort", resolve, { once: true }));
+    `);
+    const child = f.launch();
+    const recovered = await until(f.state, state => state.ready && state.status.delivered === true);
+    assert.equal(recovered.status.detected, 1);
+    assert.equal(recovered.status.preparation, null);
+    assert.equal(recovered.lastError, null);
+    assert.equal(readFileSync(path.join(f.runner.directory, "finished.txt"), "utf8"), "handed off\n");
+    assert.match(child.output, /Runner status publication deferred/);
+    assert.match(child.output, /Runner status publication recovered/);
+    assert.doesNotMatch(child.output, /Runner scan failed/);
+  });
+}

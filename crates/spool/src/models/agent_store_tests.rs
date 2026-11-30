@@ -20,6 +20,22 @@ fn create(root: &Path, name: &str) -> Result<Value> {
         true,
     )
 }
+#[test]
+fn agent_definitions_reject_removed_prompt_links() -> Result<()> {
+    let root = fixture();
+    let file = root.join("agents/linked.md");
+    fs::write(
+        &file,
+        format!(
+            "---\nshared_prompt: {}\n---\nLocal context",
+            json!(root.join("agents/missing.md").to_string_lossy())
+        ),
+    )?;
+    let error = AgentConfig::from_file(&file).unwrap_err().to_string();
+    assert!(error.contains("Linked agent prompts are no longer supported"));
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
 fn update(value: &Value, limit: Value) -> Value {
     json!({ "name": value["name"], "description": value["description"], "model": value["model"],
         "icon": value["icon"], "max_concurrent_runs": limit, "revision": value["revision"] })

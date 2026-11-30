@@ -163,12 +163,13 @@ export async function recordCiOutcome(store, taskId, input, { validate } = {}) {
 }
 export async function ciRuntimeConfig(store, taskId) {
   const { configure } = await import("./config.mjs");
-  const { definition, loadWorkflowConfig } = await import("./workflow-store.mjs");
-  const { eventConfiguration } = await import("./workflow-event-config.mjs");
   const runtime = path.join(store.root, ".runner", "automation");
-  const input = loadWorkflowConfig(path.join(runtime, "spool-runners.json"), store.root);
+  const input = readJson(path.join(runtime, "spool-runners.json"));
+  if (!input || !samePath(input.spool_dir, store.root)) throw new Error("CI repository settings are missing or belong to another project");
   const id = ciJobContext(store, taskId).metadata.runner;
-  return configure(eventConfiguration(input, definition(input, id)), "ci", path.join(runtime, "runners", id)).config;
+  const legacy = input.custom_runners?.[id];
+  return configure({ ...input, ci: input.ci || { enabled: true, workspace_dir: legacy?.workspace } },
+    "ci", path.join(runtime, "runners", id)).config;
 }
 export async function runCiCommand(args, options = {}) {
   args = [...args];

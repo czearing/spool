@@ -20,6 +20,7 @@ import { createRequire } from "node:module";
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { installLogDirectory, readLogTail, writeInstallProgress } from "./install-progress.mjs";
+import { preserveFailedPnpmPatch } from "./pnpm-patch-recovery.mjs";
 
 const TEMPLATE_DIR = path.join("azure", "build-pipelines", "templates");
 
@@ -192,7 +193,17 @@ export function runInstall(repoRoot, options = {}) {
   fs.rmSync(path.join(repoRoot, "node_modules", STAMP), { force: true });
   for (const step of steps) {
     options.beforeStep?.();
-    const result = run(repoRoot, step);
+    let result = run(repoRoot, step);
+    if (result.status !== 0) {
+      const recovery = preserveFailedPnpmPatch(repoRoot, result.output);
+      if (recovery) {
+        const previous = result.output;
+        console.warn(`Preserved failed patched package at ${recovery.backup}; retrying the unchanged CI install once.`);
+        options.beforeStep?.();
+        result = run(repoRoot, step);
+        result = { ...result, output: `${result.output || ""}\nPrevious install failure:\n${previous}\nPreserved snapshot: ${recovery.backup}` };
+      }
+    }
     executed.push({ displayName: step.displayName, status: result.status });
     if (result.status !== 0) {
       throw new Error(`CI install step failed in ${repoRoot}: ${step.displayName}\n${result.output}`);
@@ -297,18 +308,27 @@ export function installEnvironment(repoRoot, step, environment = process.env, pl
   const manager = manifest.packageManager || "";
   const major = Number(manager.slice(5).split(".")[0]);
   if (platform !== "win32" || !manager.startsWith("pnpm@") || !Number.isInteger(major) || major < 11) return env;
-  const stepMethod = Object.keys(step.env || {}).find(key => key.toLowerCase() === "pnpm_config_package_import_method");
-  if (stepMethod) {
-    for (const key of Object.keys(env)) {
-      if (key.toLowerCase() === "pnpm_config_package_import_method") delete env[key];
-    }
-    env[stepMethod] = step.env[stepMethod];
-  }
-  if (Object.keys(env).some(key => key.toLowerCase() === "pnpm_config_package_import_method")) return env;
   const workspace = path.join(repoRoot, "pnpm-workspace.yaml");
-  if (fs.existsSync(workspace) && loadYaml(repoRoot).parse(fs.readFileSync(workspace, "utf8"))?.packageImportMethod !== undefined) return env;
-  // Let pnpm isolate packages that need builds or patches; never hardlink node_modules ourselves.
-  env.pnpm_config_package_import_method = "hardlink";
+  let policy;
+  // Retain branch-switch snapshots instead of synchronously pruning old trees on Windows.
+  for (const [setting, name, value] of [
+    ["packageImportMethod", "pnpm_config_package_import_method", "hardlink"],
+    ["modulesCacheMaxAge", "pnpm_config_modules_cache_max_age", "129600"],
+  ]) {
+    const stepKey = Object.keys(step.env || {}).find(key => key.toLowerCase() === name);
+    if (stepKey) {
+      for (const key of Object.keys(env)) {
+        if (key.toLowerCase() === name) delete env[key];
+      }
+      env[stepKey] = step.env[stepKey];
+    }
+    if (Object.keys(env).some(key => key.toLowerCase() === name)) continue;
+    if (fs.existsSync(workspace)) {
+      policy ??= loadYaml(repoRoot).parse(fs.readFileSync(workspace, "utf8")) || {};
+      if (policy[setting] !== undefined) continue;
+    }
+    env[name] = value;
+  }
   return env;
 }
 

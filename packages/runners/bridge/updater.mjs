@@ -32,10 +32,12 @@ export async function createUpdater({ store, config, agent, workspace, runtime, 
   };
   const dispatchConfig = { ...config, harnessProjectId: "spool-creator" };
   const failures = [], holds = [];
+  let dispatched = 0;
   const log = async (event, detail) => {
     if (["job_prepare_failed", "job_dispatch_failed", "creator_verification_failed"].includes(event)) failures.push(detail.error);
     if (event === "job_skipped") holds.push(detail.reason);
     await activity(event, detail);
+    if (event === "job_dispatched") await observe?.({ dispatched: ++dispatched, holding: null });
   };
   const harness = {
     async getConversations(_config, key) {
@@ -47,7 +49,9 @@ export async function createUpdater({ store, config, agent, workspace, runtime, 
       if (!receipt.contract) return { completedAt: task.updated_at, outcome: "blocked", text: "Missing verified creator contract" };
       let result;
       try {
-        if (receipt.contract.remoteArtifacts) await syncCreatorReview(receipt.contract);
+        if (receipt.contract.remoteArtifacts?.kind === "windows-ssh")
+          throw new Error("The legacy Windows SSH runner transport is unavailable; remote review artifacts cannot be verified locally.");
+        else if (receipt.contract.remoteArtifacts) await syncCreatorReview(receipt.contract);
         result = readCreatorResult(store, task, key);
       }
       catch (error) {
@@ -274,6 +278,8 @@ export async function createUpdater({ store, config, agent, workspace, runtime, 
     preparationEvidence, workflowEvidence, transportHold, assertMigrationSafe, harness });
   return async () => {
     failures.length = 0; holds.length = 0;
+    dispatched = 0;
+    await observe?.({ dispatched, holding: null, lastError: null });
     await recoverHandoffs();
     await recheckFinishedResults();
     const state = await readState(config.stateFile);

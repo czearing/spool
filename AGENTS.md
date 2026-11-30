@@ -6,9 +6,8 @@ Read `CONTRIBUTING.md` for commands and `docs/codebase-map.md` for navigation.
 
 - `apps/desktop`: React/Vite UI, shared application backend, and Tauri shell.
 - `crates/spool`: native engine, scheduler, provider sessions, CLI, TUI, and MCP.
-- `crates/agent-prompts`: shared role resolution and workspace defaults.
+- `crates/agent-prompts`: workspace defaults and validation.
 - `packages/runners`: packaged automation policies and repository integrations.
-- `packages/workflow`: contracts shared by the desktop and runners.
 
 Keep runtime policy in its existing owner. The development HTTP adapter and
 native stdio bridge must use the same backend handlers. Production desktop
@@ -21,7 +20,7 @@ ownership. Do not restart a live daemon to test a source change.
 Use isolated fixtures; browser development otherwise shares installed app data.
 
 Update all affected consumers when moving files or changing IPC, queue, or
-workflow contracts. Check packaging scripts and `.github/workflows/desktop.yml`
+scheduled-task contracts. Check packaging scripts and `.github/workflows/desktop.yml`
 for source-layout changes. Root Cargo commands still build `spool` into `target`;
 the Tauri shell intentionally keeps its own workspace and target directory.
 

@@ -185,10 +185,9 @@ export function createSpellingPublisher({ store, config, runtime, call = callBoh
               git(root, "rev-parse", `refs/heads/${state.branch}`) !== expectedHead) {
             throw new Error("Publication branch changed with unverified work; both branches preserved");
           }
-          const recovered = await call("bohemia_prepare", { repoRoot: root, operation: "branch",
-            mode: "checkout", branch: state.branch, expectedHead, reset: false, runSetup: false, runBuild: false });
-          if (!recovered.ready || !samePath(recovered.repoRoot, root) || recovered.branch !== state.branch ||
-              recovered.commit !== expectedHead || git(root, "branch", "--show-current") !== state.branch ||
+          // Pending branches are local-only; preparation requires a published remote head.
+          git(root, "switch", "--no-guess", "--", state.branch);
+          if (git(root, "branch", "--show-current") !== state.branch ||
               git(root, "rev-parse", "HEAD") !== expectedHead || git(root, "status", "--porcelain")) {
             throw new Error("Publication branch recovery was not verified; work preserved");
           }

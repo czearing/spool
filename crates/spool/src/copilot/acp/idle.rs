@@ -6,19 +6,25 @@ pub(super) struct IdlePolicy {
 }
 
 pub(super) fn retention(root: &Path, config: &SessionConfig) -> Result<Option<IdlePolicy>> {
-    let Some(provider) = &config.provider else {
-        return Ok(None);
-    };
     let settings = root.join("spool.json");
     if !settings.try_exists()? {
         return Ok(None);
     }
     let settings: Value = serde_json::from_slice(&fs::read(settings)?)?;
-    let seconds = settings["warmChatSeconds"].as_u64().unwrap_or(0).min(1800);
+    let seconds = settings["warmChatSeconds"]
+        .as_u64()
+        .unwrap_or(if config.provider.is_none() { 120 } else { 0 })
+        .min(1800);
     let persistent = settings["keepChatWarm"].as_bool().unwrap_or(false);
     if seconds == 0 && !persistent {
         return Ok(None);
     }
+    let Some(provider) = &config.provider else {
+        return Ok(Some(IdlePolicy {
+            duration: (!persistent).then(|| Duration::from_secs(seconds)),
+            workspace: PathBuf::from(&config.workspace),
+        }));
+    };
     let Some(index) = provider
         .args
         .iter()

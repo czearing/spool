@@ -14,6 +14,7 @@ mod importer;
 mod mcp;
 mod models;
 mod queue;
+mod schedules;
 mod tui;
 mod usage;
 
@@ -42,11 +43,7 @@ fn resolve_spool_root(cli_root: &std::path::Path) -> std::path::PathBuf {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let mut runtime = if matches!(cli.command, Some(Commands::RunnerSupervisor)) {
-        tokio::runtime::Builder::new_current_thread()
-    } else {
-        tokio::runtime::Builder::new_multi_thread()
-    };
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
     runtime.enable_all().build()?.block_on(run(cli))
 }
 
@@ -54,7 +51,7 @@ async fn run(cli: Cli) -> Result<()> {
     let root = resolve_spool_root(&cli.root);
 
     match cli.command.unwrap_or(Commands::Run) {
-        Commands::RunnerSupervisor => engine::runner_supervisor::run().await?,
+        Commands::Schedules => schedules::command(&root)?,
         Commands::RunnerHost {
             runtime,
             script,

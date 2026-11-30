@@ -35,9 +35,9 @@ your projects.
   or Failed, with logs and conversation history attached.
 - **Continue the same conversation.** Follow up on completed work without
   rebuilding an agent's context from a transcript.
-- **Opt into repeatable automation.** Experimental review, maintenance, and
-  discovery workflows have explicit concurrency and workspace ownership.
-  Runners are off by default; see [the runners flight](docs/getting-started.md#experimental-runners).
+- **Schedule repeatable work.** Save an agent, prompt, working folder, and timing.
+  Run now, pause, edit, and open each run's conversation without building a workflow.
+  See [scheduled tasks](docs/getting-started.md#scheduled-tasks).
 - **Keep state on disk.** Project-owned Markdown and JSON files hold agent
   definitions, queues, and logs. A Rust engine supervises execution; no database
   service is required.
@@ -89,12 +89,11 @@ crates/
   agent-prompts/       Shared instruction and workspace resolution
 packages/
   runners/             Automation policies and repository integrations
-  workflow/            Shared workflow contracts
 docs/                  User guides, architecture, and design references
 scripts/               Repository and Windows startup helpers
 ```
 
-The desktop shell, application-owned runner workers, and project task daemons have
+The desktop shell, message-recovery service, and project task daemons have
 separate lifetimes. Closing a window does not terminate active agent work.
 [Architecture](docs/architecture.md) explains the boundaries and
 [the codebase map](docs/codebase-map.md) points to the right files.

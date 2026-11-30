@@ -13,7 +13,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); });
 
-for (const feature of ["projectModelVersion", "agentSettingsVersion", "sharedPromptsVersion"] as const) {
+for (const feature of ["projectModelVersion", "agentSettingsVersion"] as const) {
   it(`${feature}: allows local configuration without a task daemon`, async () => {
     await expect(assertActiveRuntimeSupports(root, feature)).resolves.toBeUndefined();
   });

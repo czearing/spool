@@ -153,15 +153,6 @@ it("serializes deletion with creation without restoring removed registrations", 
   const [, added] = await Promise.all([deleteProject(project.id), createProject({ name: "Added" })]);
   expect(await getProjects()).toEqual([added]);
 });
-it("protects other projects that still use this project's shared instructions", async () => {
-  const project = await createProject({ name: "Source" }), other = await createProject({ name: "Linked" });
-  const linkedFile = join(other.root, "agents", "linked.md");
-  await writeFile(linkedFile, `---\nshared_prompt: ${JSON.stringify(join(await realpath(project.root), "agents", "source.md"))}\n---\nLocal context`);
-  await expect(deleteProject(project.id)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Linked / linked") });
-  expect(await getProjects()).toEqual([project, other]);
-  await rm(linkedFile);
-  expect(await deleteProject(project.id)).toEqual({ nextProject: other.id });
-});
 it("requires same-origin project deletion and reports missing projects explicitly", async () => {
   const project = await createProject({ name: "Example" });
   const request = (origin?: string) => new Request(`http://localhost/api/projects/${project.id}`, {

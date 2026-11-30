@@ -10,7 +10,7 @@ import { appPath, readArtifacts } from "../artifacts.mjs";
 import { bundleContract, recordBundleAcceptance, recordBundlePublication, verifyBundleAcceptance } from "../acceptance.mjs";
 import { verifyBundleProof } from "../bundle-proof.mjs";
 import { browserEvidenceFixture, proofFixture } from "./fixtures.js";
-import { runnerEngine } from "../../../bridge/native-supervisor.mjs";
+import { runnerEngine } from "../../../bridge/engine-path.mjs";
 
 export function acceptanceFixture(t) {
   const f = proofFixture(t);

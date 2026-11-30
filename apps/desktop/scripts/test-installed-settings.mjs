@@ -49,7 +49,8 @@ try {
   await writeFile(registry, JSON.stringify({ version: 1, projects: [
     { id: "ui-target", name: "UI Target", root: target }, { id: "ui-source", name: "UI Source", root: source },
   ] }));
-  await writeFile(join(source, "agents", "library-role.md"), "# Shared UI role\nUse the supplied workspace.\n");
+  const originalRole = "# UI role\nUse the supplied workspace.\n";
+  await writeFile(join(source, "agents", "library-role.md"), originalRole);
   await start();
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   await expect(page.getByText("No agents configured", { exact: true })).toHaveCount(0);
@@ -87,24 +88,21 @@ try {
   console.log("PASS: installed UI creates an agent, saves its prompt/model/run limit, and restores project-model inheritance offline.");
   await page.getByRole("button", { name: "Add agent", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Add agent", exact: true });
-  await dialog.getByRole("tab", { name: "Import from project", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Copy from project", exact: true }).click();
   await dialog.getByRole("radio", { name: "library-role from UI Source", exact: true }).click();
-  await expect(dialog.getByRole("region", { name: "Shared instructions preview" })).toContainText("Shared UI role");
-  await dialog.getByRole("button", { name: "Import agent", exact: true }).click();
+  await expect(dialog.getByRole("region", { name: "Instructions preview" })).toContainText("UI role");
+  await dialog.getByRole("button", { name: "Copy agent", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await page.goto("http://tauri.localhost/#/ui-target/agents/library-role/prompt");
   const editor = page.getByRole("textbox", { name: "library-role prompt", exact: true });
-  await expect(editor).toContainText("Shared UI role");
-  await editor.fill("Updated shared UI role.");
+  await expect(editor).toContainText("UI role");
+  await editor.fill("Independent UI role.");
   await expect(page.getByRole("status", { name: "Prompt save status" })).toHaveText("All changes saved");
-  assert.match(await readFile(join(source, "agents", "library-role.md"), "utf8"), /Updated shared UI role/);
-  await page.getByRole("button", { name: "Project instructions", exact: true }).click();
-  dialog = page.getByRole("dialog", { name: "Project instructions", exact: true });
-  await dialog.getByRole("textbox", { name: "Repository and task context" }).fill("Only the UI destination workspace.");
-  await dialog.getByRole("button", { name: "Save instructions", exact: true }).click();
-  await expect(dialog).not.toBeVisible();
-  assert.doesNotMatch(await readFile(join(source, "agents", "library-role.md"), "utf8"), /Only the UI destination/);
-  console.log("PASS: installed UI imports and previews a shared agent offline, updates the source role and keeps project context private.");
+  assert.equal(await readFile(join(source, "agents", "library-role.md"), "utf8"), originalRole);
+  assert.doesNotMatch(await readFile(join(target, "agents", "library-role.md"), "utf8"), /shared_prompt:/);
+  await expect(page.getByRole("button", { name: "Project instructions", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Shared instructions. Edits update every linked agent on its next session.", { exact: true })).toHaveCount(0);
+  console.log("PASS: installed UI copies an independent prompt offline; editing it leaves the source unchanged and exposes no project-instructions editor.");
   await stop(); await start();
   dialog = await settings();
   await expect(dialog.getByRole("combobox", { name: "Default agent model", exact: true })).toHaveText(projectModel);
@@ -114,12 +112,10 @@ try {
   await expect(dialog.getByRole("spinbutton", { name: "Max concurrent runs" })).toHaveValue("3");
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   await page.goto("http://tauri.localhost/#/ui-target/agents/library-role/prompt");
-  await expect(page.getByRole("textbox", { name: "library-role prompt", exact: true })).toContainText("Updated shared UI role.");
-  await page.getByRole("button", { name: "Project instructions", exact: true }).click();
-  dialog = page.getByRole("dialog", { name: "Project instructions", exact: true });
-  await expect(dialog.getByRole("textbox", { name: "Repository and task context" })).toHaveValue("Only the UI destination workspace.");
-  await screenshot("spool-import-after-restart");
-  console.log("PASS: project model, agent settings, shared prompt and private context persist across a complete installed-app restart.");
+  await expect(page.getByRole("textbox", { name: "library-role prompt", exact: true })).toContainText("Independent UI role.");
+  await expect(page.getByRole("button", { name: "Project instructions", exact: true })).toHaveCount(0);
+  await screenshot("spool-copy-after-restart");
+  console.log("PASS: project model, agent settings and independent prompt persist across a complete installed-app restart.");
 } catch (error) {
   if (page && !page.isClosed()) {
     await screenshot("spool-ui-failure");

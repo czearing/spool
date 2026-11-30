@@ -7,7 +7,6 @@ import { configureBackend } from "../../backend/configuration";
 import { applicationPaths, configureApplication } from "./application-paths";
 import { projectRegistryFile } from "./project-storage";
 import { callAgentTool } from "./spool-agent-client";
-import { runnerLocations } from "./runner-client";
 
 vi.mock("node:child_process", () => ({ spawn: vi.fn(() => { throw new Error("Fixture: do not launch a process"); }) }));
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
@@ -24,8 +23,6 @@ it("uses explicit application paths regardless of obsolete connection files or e
     expect(applicationPaths()).toEqual({ data: root, resources });
     expect(Object.isFrozen(applicationPaths())).toBe(true);
     expect(projectRegistryFile()).toBe(join(root, "projects.json"));
-    expect(runnerLocations(project)).toEqual({ home: join(resources, "runners"),
-      runtime: join(project, ".runner", "automation"), config: join(project, ".runner", "automation", "spool-runners.json") });
     await expect(callAgentTool(project, "fixture", {})).rejects.toThrow("Fixture: do not launch a process");
     expect(spawn).toHaveBeenCalledWith(join(resources, process.platform === "win32" ? "spool-engine.exe" : "spool-engine"),
       ["--root", project, "mcp"], expect.any(Object));

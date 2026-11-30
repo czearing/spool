@@ -178,7 +178,7 @@ export async function serveAutopilot(argv) {
   await new Promise(resolve => lines.once("close", resolve));
 }
 
-export async function serveNativeAutopilot(argv) {
+export async function serveNativeAutopilot(argv, { local = false, input = process.stdin } = {}) {
   const [program, ...inputArgs] = argv;
   const args = [], options = {};
   for (let index = 0; index < inputArgs.length; index++) {
@@ -191,7 +191,13 @@ export async function serveNativeAutopilot(argv) {
     args.push(arg);
   }
   if (!program || !options["--model"]) throw new Error("Native Autopilot requires an executable and explicit model");
-  const servers = JSON.parse(options["--additional-mcp-config"] || "{}").mcpServers;
+  const allowAll = local && (args.includes("--allow-all") || args.includes("--yolo") ||
+    process.env.COPILOT_ALLOW_ALL === "true");
+  const globalConfig = path.join(process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "mcp-config.json");
+  const servers = {
+    ...(local && fs.existsSync(globalConfig) ? JSON.parse(fs.readFileSync(globalConfig, "utf8")).mcpServers : {}),
+    ...JSON.parse(options["--additional-mcp-config"] || "{}").mcpServers,
+  };
   for (const name of ["repository", "spool"])
     if (servers?.[name]) servers[name] = { ...servers[name], deferTools: "never" };
   const send = value => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...value }) + "\n");
@@ -277,8 +283,15 @@ export async function serveNativeAutopilot(argv) {
     }
     else if (e.type === "assistant.message_delta") {
       active.streamed.add(data.messageId);
+      if (data.deltaContent) {
+        if (active.outputId !== data.messageId) active.output = "";
+        active.outputId = data.messageId;
+        active.output += data.deltaContent;
+      }
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: data.deltaContent || "" } });
     } else if (e.type === "assistant.message" && data.content && !active.streamed.has(data.messageId)) {
+      active.outputId = data.messageId;
+      active.output = data.content;
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: data.content } });
     } else if (e.type === "tool.execution_start") {
       if (data.toolName === "task_complete") active.completions.set(data.toolCallId, data.arguments?.summary || "");
@@ -294,7 +307,7 @@ export async function serveNativeAutopilot(argv) {
   };
   const start = () => {
     child = spawn(program, [...args, "--headless", "--stdio", "--no-auto-update",
-      "--auth-token-env", "COPILOT_GITHUB_TOKEN", "--no-auto-login"],
+      ...(!local ? ["--auth-token-env", "COPILOT_GITHUB_TOKEN", "--no-auto-login"] : [])],
     { cwd: session.cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     closed = new Promise(resolve => child.once("close", resolve));
     child.stderr.on("data", data => process.stderr.write(data));
@@ -377,11 +390,13 @@ export async function serveNativeAutopilot(argv) {
         state.current.completionSummary = active.summary;
         state.current.updatedAt = new Date().toISOString();
         await call("session.workspaces.writeAutopilotObjective", { content: JSON.stringify(state) });
+        if (local && active.summary.trim() && active.output?.trim() !== active.summary.trim())
+          update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: active.summary } });
       }
       return { ...result, usage: active.usage };
     } finally { active = undefined; }
   };
-  const lines = createInterface({ input: process.stdin });
+  const lines = createInterface({ input });
   lines.on("line", line => {
     void (async () => {
       let request;
@@ -428,13 +443,30 @@ export async function serveNativeAutopilot(argv) {
           let connection;
           try { connection = await rpc("connect"); }
           catch (error) { if (error.code !== -32601) throw error; connection = await rpc("ping"); }
-          if (connection.protocolVersion !== 3) throw new Error("Native Autopilot requires SDK protocol version 3");
+          if (![3, ...(local ? [4] : [])].includes(connection.protocolVersion))
+            throw new Error("Native Autopilot requires a supported SDK protocol version");
           const admitted = await call(restored && !reinitialize ? "session.resume" : "session.create", {
             model: session.model, reasoningEffort: session.reasoning, workingDirectory: session.cwd,
             enableSkills: true, skillDirectories: [path.join(session.cwd, ".github", "skills")],
-            requestPermission: true, hooks: true, streaming: true, infiniteSessions: { enabled: true }, mcpServers: servers,
+            requestPermission: true, hooks: !local, streaming: true, infiniteSessions: { enabled: true }, mcpServers: servers,
+            ...(local ? {
+              enableConfigDiscovery: true, enableOnDemandInstructionDiscovery: true,
+              enableFileHooks: true, enableHostGitOperations: true, enableSessionStore: true,
+              agentContext: "cli", runningInInteractiveMode: false,
+              sessionCapabilities: ["plan-mode", "memory", "cli-documentation", "ask-user",
+                "interactive-mode", "system-notifications", "elicitation", "session-store"],
+              instructionDirectories: (process.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS || "").split(",").filter(Boolean),
+            } : {}),
           });
           if (admitted.sessionId !== id) throw new Error("Native Autopilot session identity changed");
+          if (allowAll) {
+            const permissions = await call("session.permissions.configure", {
+              approveAllToolPermissionRequests: true,
+              paths: { unrestricted: true }, urls: { unrestricted: true },
+            });
+            if (permissions.success !== true)
+              throw new Error("Native Autopilot could not apply the requested allow-all permission policy");
+          }
           if (!restored) fs.writeFileSync(initializationFile(id), JSON.stringify({
             version: 1, id, cwd: session.cwd, model: session.model, reasoning: session.reasoning,
           }), { flag: "wx", mode: 0o600 });

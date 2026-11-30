@@ -46,13 +46,12 @@ test("queued intent does not invent a prepared workspace", () => {
   assert.match(body, /Missing ADO MCP tools alone is not a blocker/);
 });
 
-test("only verified preparation adds checkout instructions", () => {
+test("checkout restrictions are omitted even for an existing prepared handoff", () => {
   const body = taskBody(pr, {}, {
     branch: "review/pr-123-abc123", repoRoot: "C:\\Code\\bohemia\\office-bohemia-3", sourceCommit: pr.sourceCommit,
   });
   assert.match(body, /Branch: review\/pr-123-abc123/);
-  assert.match(body, /The branch review\/pr-123-abc123 is checked out in C:\\Code\\bohemia\\office-bohemia-3 at the source commit and verified clean/);
-  assert.match(body, /Do not run git checkout, fetch, reset, or clean; proceed directly to code analysis and review/);
+  assert.doesNotMatch(body, /is checked out|verified clean|Do not run git checkout|Dependency installation is not implied/);
 });
 
 test("revision labels never claim CI passed without evidence", () => {
@@ -61,7 +60,7 @@ test("revision labels never claim CI passed without evidence", () => {
   assert.doesNotMatch(body, /CI-passed/);
 });
 
-test("legacy review handoff still matches the independently captured Paperclip bytes", () => {
+test("legacy review handoff changes only by deleting the prepared checkout restriction", () => {
   const sourceCommit = "af35b3fcfd7c52c06294c07d24c3a557a2ff428e";
   const body = taskBody({
     id: "5758261", title: "[new-office] add initial chat pane", sourceCommit,
@@ -70,8 +69,10 @@ test("legacy review handoff still matches the independently captured Paperclip b
     branch: "review/pr-5758261-af35b3f", repoRoot: "C:\\Code\\bohemia\\office-bohemia-3", sourceCommit,
   });
 
-  assert.equal(Buffer.byteLength(body), 1353);
-  assert.equal(createHash("sha256").update(body).digest("hex"),
+  const original = body.replace("\n\nUse the existing review log",
+    "\n\nThe branch review/pr-5758261-af35b3f is checked out in C:\\Code\\bohemia\\office-bohemia-3 at the source commit and verified clean. Do not run git checkout, fetch, reset, or clean; proceed directly to code analysis and review. Dependency installation is not implied by checkout readiness.\n\nUse the existing review log");
+  assert.equal(Buffer.byteLength(original), 1353);
+  assert.equal(createHash("sha256").update(original).digest("hex"),
     "a4fd999f0fd54b525648c28edabb4d7fe6636fb000f7cb3737106838c67af647");
 });
 

@@ -6,9 +6,7 @@ import test from "node:test";
 import { engine } from "../sources.mjs";
 import { digest, writeJson } from "../spool-store.mjs";
 import { finishTask } from "./continuation-fixtures.mjs";
-import { inspectWorkflow } from "../workflow-inspection.mjs";
-import { definition } from "../workflow-store.mjs";
-import { runnerEngine } from "../native-supervisor.mjs";
+import { runnerEngine } from "../engine-path.mjs";
 
 const { readReviewProcedure, reviewPrompt, withSpoolReviewTools } = await engine("lib/creator-review.mjs");
 
@@ -170,24 +168,6 @@ test("changed canonical files reach future handoffs; missing/empty files hold be
   }
 });
 
-test("updater preview uses the same role and renderer and reloads edits without a copied procedure", async t => {
-  const f = await handoff(t, "perf", { dispatch: false });
-  const input = { spool_dir: f.root, pr_updater: { enabled: true, handoff_instructions: "Saved extra instructions." } };
-  const workflow = definition(input, "pr-updater");
-  const file = path.join(f.root, "agents", "pr-updater.md");
-  for (const body of ["# Role\nExact updater preview.\n", "# Role\nUpdated updater preview.\n"]) {
-    writeFileSync(file, `---\nmodel: fixture\n---\n${body}`);
-    const value = await inspectWorkflow(input, workflow);
-    const preview = value.inspection[workflow.nodes.at(-1).id];
-    assert.ok(preview.prompt.startsWith(body));
-    assert.equal(preview.prompt.split(body).length - 1, 1);
-    assert.equal(preview.promptSource, file);
-    assert.doesNotMatch(preview.prompt, /Saved extra instructions|Additional runner instructions/);
-    assert.equal(preview.prompt.slice(body.length).trim().split("\n").length, 3);
-    assert.match(preview.prompt, /\{\{contract\.contractFile\}\}/);
-    assert.doesNotMatch(preview.prompt, /## Review procedure|## Exact review contract|model: fixture/);
-  }
-});
 
 test("canonical renderer requires the project prompt and rejects legacy delivery", async t => {
   const f = await handoff(t, "perf", { dispatch: false });

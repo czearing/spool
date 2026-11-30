@@ -1,9 +1,7 @@
 import { watch, mkdirSync, readFileSync, existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
-import { acquireProcessLock } from "../packages/bohemia-agent-tooling/src/process-lock.js";
-import { writeRunnerJson } from "../packages/bohemia-agent-tooling/src/runner-files.js";
-import { supervise } from "./workflow-supervisor.mjs";
+import { ensureScheduledDaemon } from "./scheduled-daemon.mjs";
 import { SpoolStore } from "./spool-store.mjs";
 import { createMonitorControls } from "./monitor-controls.mjs";
 import { watchFiles } from "./file-watch.mjs";
@@ -88,15 +86,12 @@ export function startMessageControls(root, { onError = () => {}, workerUrl = new
   } };
 }
 
-export async function startApplicationRunners(registry, { runnersEnabled = false } = {}) {
+export async function startApplicationRunners(registry) {
   const projects = new Map(), failures = new Map();
   let stopping = false, shutdown, timer, chain = Promise.resolve();
   const stopProject = async (key, service) => {
-    service.report?.("stopping");
     await service.messages.stop();
-    await service.supervisor?.stop();
-    service.report?.("stopped");
-    await service.release?.(); projects.delete(key);
+    projects.delete(key);
   };
   const sync = async () => {
     if (stopping) return;
@@ -110,40 +105,14 @@ export async function startApplicationRunners(registry, { runnersEnabled = false
         if (typeof project.root !== "string" || !path.isAbsolute(project.root)) throw new Error("Invalid runner project directory.");
         const root = realpathSync.native(project.root), key = process.platform === "win32" ? root.toLowerCase() : root;
         wanted.add(key);
-        if (projects.has(key)) { failures.delete(project.root); continue; }
-        if (runnersEnabled !== true) {
+        if (!projects.has(key)) {
           const messages = startMessageControls(root);
           try { await messages.ready; }
           catch (error) { await messages.stop(); throw error; }
           projects.set(key, { messages });
-          failures.delete(project.root);
-          continue;
         }
-        const runtime = path.join(root, ".runner", "automation"), config = path.join(runtime, "spool-runners.json");
-        mkdirSync(runtime, { recursive: true });
-        const release = await acquireProcessLock(runtime.toLowerCase(), { namespace: "application-runners", timeoutMs: 1000 });
-        try {
-          if (!existsSync(config)) writeRunnerJson(config, { spool_dir: root, custom_runners: {} });
-          let previous, shutdownState;
-          const report = (state, error) => {
-            if (state === "stopping" || state === "stopped") shutdownState = state;
-            const value = { pid: process.pid, state: shutdownState || state, ...(error ? { error: String(error.message) } : {}) };
-            const next = JSON.stringify(value);
-            if (next === previous) return;
-            try { writeRunnerJson(path.join(runtime, "service.json"), value); previous = next; }
-            catch (error) { console.error(`Cannot write runner service status for ${root}:`, error); }
-          };
-          let supervisorError, messageError;
-          const reportHealth = () => report(supervisorError || messageError ? "error" : "running", supervisorError || messageError);
-          const supervisor = supervise(config, { root: runtime, project: root, node: process.execPath,
-            onError: error => { supervisorError = error; reportHealth(); } });
-          await supervisor.ready;
-          const messages = startMessageControls(root, { onError: error => { messageError = error; reportHealth(); } });
-          try { await messages.ready; }
-          catch (error) { await messages.stop(); await supervisor.stop(); throw error; }
-          projects.set(key, { supervisor, messages, release, report });
-          failures.delete(project.root);
-        } catch (error) { await release(); throw error; }
+        await ensureScheduledDaemon(root);
+        failures.delete(project.root);
       } catch (error) {
         const root = project?.root;
         if (failures.get(root) !== error.message) {

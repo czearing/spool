@@ -2,7 +2,7 @@
 
 import { usePathname } from "../platform/navigation";
 import { memo, useRef, useState, useTransition, type MouseEventHandler, type ReactNode } from "react";
-import { Home, ListTodo, PanelLeft, Settings, Plus } from "lucide-react";
+import { Home, ListTodo, PanelLeft, Settings, Plus, CalendarClock } from "lucide-react";
 import dynamic from "../platform/lazy";
 import { AgentImage } from "./agent-avatar";
 import { Sidebar, SidebarAccordion, SidebarAction, SidebarGroup, SidebarItem, type SidebarOption } from "./ui/sidebar";
@@ -12,7 +12,6 @@ import { NavigationLink } from "./navigation-link";
 import { useProjectLive } from "./project-live-provider";
 import { ActiveInstances } from "./active-instances";
 import { AgentActions } from "./agent-actions";
-import { RunnerSidebar } from "./runner-sidebar";
 import { ProjectSwitcher } from "./project-switcher";
 import { Button } from "./ui/button";
 import { Text } from "./ui/text";
@@ -53,8 +52,8 @@ function AgentNavigation({ project, agents, pathname, onCreate }: {
   </>;
 }
 
-export function AppShell({ project, options, agents, runnersEnabled = false, children }: {
-  project: string; options: readonly SidebarOption[]; agents: readonly string[]; runnersEnabled?: boolean; children: ReactNode;
+export function AppShell({ project, options, agents, children }: {
+  project: string; options: readonly SidebarOption[]; agents: readonly string[]; children: ReactNode;
 }) {
   const pathname = usePathname(), { navigate } = useNavigationGuard();
   const [pending, startTransition] = useTransition();
@@ -63,8 +62,8 @@ export function AppShell({ project, options, agents, runnersEnabled = false, chi
   const createTrigger = useRef<HTMLButtonElement>(null);
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const tasks = pathname.endsWith("/tasks");
-  const runners = pathname === `/${project}/runners` || pathname.startsWith(`/${project}/runners/`);
-  const selectProject = (id: string) => startTransition(() => navigate(`/${id}${tasks ? "/tasks" : runners ? "/runners" : ""}`));
+  const schedules = pathname === `/${project}/schedules`;
+  const selectProject = (id: string) => startTransition(() => navigate(`/${id}${tasks ? "/tasks" : schedules ? "/schedules" : ""}`));
   const sidebar = <Sidebar label="Project navigation" aria-busy={pending} header={
     <ProjectSwitcher value={project} options={options} disabled={pending} onValueChange={selectProject} onCreated={selectProject} />
   } footer={<SidebarGroup><SidebarAction icon={<Settings />} onClick={(event) => {
@@ -73,8 +72,8 @@ export function AppShell({ project, options, agents, runnersEnabled = false, chi
     <SidebarGroup>
       <SidebarItem href={`/${project}`} linkComponent={NavigationLink} icon={<Home />} active={pathname === `/${project}`}>Home</SidebarItem>
       <SidebarItem href={`/${project}/tasks`} linkComponent={NavigationLink} icon={<ListTodo />} active={tasks}>Tasks</SidebarItem>
+      <SidebarItem href={`/${project}/schedules`} linkComponent={NavigationLink} icon={<CalendarClock />} active={schedules}>Scheduled tasks</SidebarItem>
     </SidebarGroup>
-    {runnersEnabled && <RunnerSidebar project={project} />}
     <AgentNavigation project={project} agents={agents} pathname={pathname}
       onCreate={event => { createTrigger.current = event.currentTarget; setCreateOpen(true); }} />
   </Sidebar>;

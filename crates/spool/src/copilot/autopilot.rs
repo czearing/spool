@@ -24,7 +24,7 @@ pub(super) fn command(command: Command) -> Command {
                 include_str!(
                     "../../../../packages/runners/packages/repository-mcp/src/copilot-autopilot.mjs"
                 ),
-                "\nawait serveAutopilot(process.argv.slice(1));"
+                "\nawait serveNativeAutopilot(process.argv.slice(1), { local: true });"
             ),
             "--",
         ])

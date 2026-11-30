@@ -69,6 +69,7 @@ test("copies independent agents and creates blank agents directly in the editor"
   assert.match(local, /model: source-model/);
   await page.setViewportSize({ width: 1280, height: 960 });
   await expect(page.getByRole("button", { name: "Project instructions", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Shared instructions. Edits update every linked agent on its next session.", { exact: true })).toHaveCount(0);
   const copyEditor = page.getByRole("textbox", { name: "designer prompt", exact: true });
   await expect(copyEditor).toContainText("Research before recommending.");
   await copyEditor.fill("Independent Target instructions.");

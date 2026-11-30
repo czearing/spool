@@ -49,7 +49,7 @@ test("a persisted failure retry reuses its original review only after fresh prep
   queue.retryIssue = async (id, payload, updatedAt) => {
     assert.equal(id, failed.id);
     assert.equal(updatedAt, failedAt);
-    assert.match(payload.description, /verified clean/);
+    assert.doesNotMatch(payload.description, /verified clean|Do not run git checkout/);
     continued++;
     return { ...failed, status: "todo" };
   };
@@ -136,7 +136,7 @@ test("only one review is prepared and dispatched per shared-workspace scan", asy
   assert.equal(await deliverQueuedWork(config, options), true);
   assert.equal(queue.created.length, 1);
   assert.deepEqual(preparations, ["1"]);
-  assert.match(queue.created[0].description, /verified clean/);
+  assert.doesNotMatch(queue.created[0].description, /verified clean|Do not run git checkout/);
   assert.match(queue.created[0].description, /PATCH the current PAPERCLIP_TASK_ID to done/);
   assert.equal(await deliverQueuedWork(config, options), false);
   assert.deepEqual(preparations, ["1"]);

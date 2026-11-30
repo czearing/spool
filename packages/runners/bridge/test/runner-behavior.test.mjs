@@ -10,7 +10,7 @@ import { createSpoolQueue } from "../queue.mjs";
 import { engine } from "../sources.mjs";
 import { SpoolStore, writeJson } from "../spool-store.mjs";
 import { fixture } from "./fixtures.mjs";
-import { runnerEngine } from "../native-supervisor.mjs";
+import { runnerEngine } from "../engine-path.mjs";
 
 const sha = "a".repeat(40);
 const incident = {

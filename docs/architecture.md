@@ -13,10 +13,11 @@ flowchart TD
   Browser["Development browser"] -.->|"loopback HTTP / development only"| Backend
   Tauri -.->|"independent launch / recovery"| Host["Rust runner host"]
   Host --> Service["Runner service / private Node runtime"]
-  Service --> Supervisor["Rust runner supervisor"]
-  Supervisor --> Runners["JavaScript scanner / runner workers"]
+  Service --> Recovery["Message recovery"]
+  Service -->|"ensure enabled schedules have a daemon"| Daemon
   Backend --> Daemon["Project Rust task daemon"]
-  Runners --> Daemon
+  Daemon --> Schedules["Native prompt scheduler"]
+  Schedules --> State
   Daemon --> Provider["Copilot provider sessions"]
   Daemon --> State["Project-owned queues, controls, logs, and usage"]
 ```
@@ -31,13 +32,12 @@ handlers as native IPC.
 | Tauri shell | Window/tray lifecycle, native integration, and the private backend process. |
 | Application backend | API dispatch, indexed history, project access, and streaming. |
 | Rust runner host | Independent service lifetime, singleton ownership, bounded recovery, and version handoff. |
-| Runner service | Project reconciliation, scanner coordination, and independently recoverable message admission. |
-| Rust runner supervisor | Worker startup, draining, retries, wakeups, and shutdown. |
-| JavaScript runners | Scanner policy, workflow routing, and repository integrations. |
-| Project task daemon | Task admission, exclusive session/workspace ownership, provider execution, and durable message delivery. |
+| Runner service | Project reconciliation, scheduled-daemon readiness, and independently recoverable message admission. |
+| Repository tools | Explicit repository preparation, validation, and publication used by agents. No graph interpretation or worker supervision. |
+| Project task daemon | Prompt scheduling, task admission, exclusive session/workspace ownership, provider execution, and durable message delivery. |
 | Copilot runtime | Provider session context and model/tool execution. |
 
-The desktop application, runner workers, task daemon, and provider sessions are
+The desktop application, recovery service, task daemon, and provider sessions are
 not interchangeable processes. Closing the desktop must not terminate active
 agent work. Source changes and replaced executables do not hot-update a running
 daemon.
@@ -58,10 +58,9 @@ under `src/app/api`; they are loaded by `backend/route-source.ts`, not Next.js.
 
 `crates/spool` contains the CLI, terminal dashboard, MCP server, scheduler,
 queue handling, provider integration, and native process supervision.
-`crates/agent-prompts` resolves shared role instructions and workspace defaults
+`crates/agent-prompts` resolves independent agent instructions and workspace defaults
 without depending on Tauri.
 
-`packages/workflow` owns contracts shared across the desktop and runners.
 `packages/runners` is a self-contained runtime bundle with its bridge, scanners,
 and repository tooling. Its nested packages travel together; do not make an
 installed runtime depend on a sibling source checkout.

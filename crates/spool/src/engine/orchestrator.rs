@@ -195,9 +195,16 @@ impl Orchestrator {
 
         let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(2));
         let mut controls = tokio::time::interval(control_interval);
+        let mut schedules = tokio::time::interval(tokio::time::Duration::from_secs(30));
+        schedules.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
             tokio::select! {
+                _ = schedules.tick() => {
+                    if let Err(error) = crate::schedules::tick(&self.root) {
+                        self.state.write().add_log(format!("Scheduled tasks could not refresh: {error:#}"));
+                    }
+                }
                 Some(_event) = rx.recv() => {
                     self.dispatch_available_tasks();
                 }

@@ -6,10 +6,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { enableRunnerFlight } from "./production-app.mjs";
 
 test("Vite serves the canonical backend and reloads route additions, changes and removals", { timeout: 60000 }, async t => {
-  enableRunnerFlight(t);
   // Route edits affect every Vite instance in this checkout; test:web runs these files serially.
   const root = await mkdtemp(join(tmpdir(), "spool-web-"));
   const route = `__dev-test-${randomUUID()}`, source = resolve(import.meta.dirname, "../src/app/api", route);
@@ -39,12 +37,8 @@ test("Vite serves the canonical backend and reloads route additions, changes and
   assert.equal((await (await request("/api/desktop/page")).json()).redirect, `/${project.id}`);
   const live = await request(`/api/projects/${project.id}/live`);
   assert.equal(live.status, 200);
-  const controller = new AbortController();
-  const stream = await request(`/api/projects/${project.id}/runners`, { signal: controller.signal, headers: { Accept: "text/event-stream" } });
-  assert.equal(stream.status, 200);
-  assert.equal(stream.headers.get("content-type"), "text/event-stream");
-  assert.match(new TextDecoder().decode((await stream.body.getReader().read()).value), /"configured":false/);
-  controller.abort();
+  assert.equal((await request(`/api/projects/${project.id}/runners`)).status, 404);
+  assert.deepEqual((await (await request(`/api/projects/${project.id}/schedules`)).json()).schedules, []);
   await mkdir(source);
   const update = value => writeFile(join(source, "route.ts"), `export const GET = () => Response.json({ value: ${value} });\n`);
   const waitFor = async predicate => {

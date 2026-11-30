@@ -59,9 +59,6 @@ importers:
       '@lexical/utils':
         specifier: 0.51.0
         version: 0.51.0(typescript@5.9.3)
-      '@spool/workflow':
-        specifier: file:../../packages/workflow
-        version: file:../../packages/workflow
       '@tanstack/react-query':
         specifier: 5.103.1
         version: 5.103.1(react@19.3.0)
@@ -104,9 +101,6 @@ importers:
       use-stick-to-bottom:
         specifier: 1.1.6
         version: 1.1.6(react@19.3.0)
-    dependenciesMeta:
-      '@spool/workflow':
-        injected: true
     devDependencies:
       '@axe-core/playwright':
         specifier: ^4.10.2
@@ -1937,9 +1931,6 @@ packages:
     peerDependenciesMeta:
       rollup:
         optional: true
-
-  '@spool/workflow@file:../../packages/workflow':
-    resolution: {directory: ../../packages/workflow, type: directory}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -5147,8 +5138,6 @@ snapshots:
       '@types/estree': 1.0.10
       estree-walker: 2.0.2
       picomatch: 4.0.7
-
-  '@spool/workflow@file:../../packages/workflow': {}
 
   '@standard-schema/spec@1.1.0': {}
 

@@ -84,7 +84,7 @@ pub(super) fn enqueue(
             "queued"
         }
         .into();
-    } else if request.metadata.is_none() {
+    } else if request.metadata.is_none() && task.interaction.phase != "idle" {
         task.interaction.paused = false;
         task.interaction.cancel_requested = true;
         task.interaction.resume_requested = true;

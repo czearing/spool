@@ -28,8 +28,6 @@ test("packaged backend reads local projects, rejects unknown routes, and shuts d
   assert.equal(library.status, 201);
   const projects = JSON.parse(readFileSync(path.join(root, "projects.json"), "utf8")).projects;
   writeFileSync(path.join(projects.find(project => project.id === library.body.id).root, "agents", "designer.md"), "# Shared designer");
-  writeFileSync(path.join(projects.find(project => project.id === result.body.id).root, "controls", "capabilities.json"),
-    JSON.stringify({ sharedPromptsVersion: 1, updatedAt: new Date().toISOString() }));
   const source = `/api/projects/${library.body.id}/agents/designer`;
   const target = `/api/projects/${result.body.id}/agents/designer`;
   const preview = await request(source);
@@ -156,6 +154,9 @@ test("packaged backend reads local projects, rejects unknown routes, and shuts d
   assert.equal(offlineConversation.task.interaction.messages.filter(message => message.id === offlineId).length, 1);
   assert.equal(existsSync(path.join(projectRoot, "controls", "requests", `${offlineId}.json`)), false);
   assert.equal((await request(`${target}?scope=context`)).status, 400);
+  assert.equal((await request(`${target}?scope=context`, "PUT",
+    JSON.stringify({ ...(await request(target)).body, prompt: "Removed context editor" }))).status, 400);
+  assert.equal((await request(target)).body.prompt, "# Shared designer");
   const saved = await request(source, "PUT", JSON.stringify({ ...preview.body, prompt: "Updated shared designer" }));
   assert.equal(saved.status, 200);
   assert.equal((await request(target)).body.prompt, "# Shared designer");

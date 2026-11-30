@@ -6,7 +6,6 @@ import { readSpoolItems } from "./spool";
 import { readSpoolArchive } from "./spool-archive";
 import { ProjectError } from "./project-error";
 import { projectRegistryFile as registryFile, readProjectStorage } from "./project-storage";
-import { sharedProjectUsers } from "./shared-prompts";
 
 export { ProjectError } from "./project-error";
 export type Project = { id: string; name: string; root: string };
@@ -113,8 +112,6 @@ export function deleteProject(id: string) {
     const project = projects.find((project) => project.id === id);
     if (!project) throw new ProjectError("Project not found.", 404);
     const remaining = projects.filter((project) => project.id !== id);
-    const users = await sharedProjectUsers(await storedRootKey(project.root), remaining);
-    if (users.length) throw new ProjectError(`This project shares agent instructions with ${users.map(user => `${user.project} / ${user.agent}`).join(", ")}. Remove those linked agents before deleting the source project.`, 409);
     return { projects: remaining, result: { nextProject: remaining[0]?.id ?? null } };
   }));
 }

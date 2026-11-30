@@ -79,7 +79,7 @@ export function createMonitorControls(store, { prepare = async input =>
     verify: prepared => prepared.execution?.kind === "codespace"
       ? prepared.execution.purpose === "engineering" ? verifyEngineeringPreparation(prepared)
         : verifyNativePreparation(prepared)
-      : import("./workflow-workspace.mjs").then(({ verifyEventWorkspace }) => verifyEventWorkspace(prepared)),
+      : import("./workspace-verification.mjs").then(({ verifyEventWorkspace }) => verifyEventWorkspace(prepared)),
   });
   function requirement(agent, workspace) {
     const native = nativeProvider(agent), args = native?.args || [], index = args.indexOf("--config");
@@ -202,6 +202,7 @@ export function createMonitorControls(store, { prepare = async input =>
       if (!existsSync(file("results", id)) && !existsSync(file("history", id))) {
         publish(file("requests", id), { id, kind: "interrupt", taskId: request.taskId,
           createdAt: new Date(Date.parse(request.createdAt) - 1).toISOString() });
+        if (task.status === "in_progress") return;
       }
     }
     publish(file("requests", request.id), request);
@@ -543,6 +544,12 @@ export function createMonitorControls(store, { prepare = async input =>
           if (admission?.holding) save("waiting", admission.holding);
         } catch (error) {
           if (appliedMessageReceipt(request) || readJson(file("results", request.id))) return;
+          if (["EPERM", "EBUSY"].includes(error.code) && error.syscall === "rename") {
+            save("waiting", "Retrying a temporary file lock; your message is still queued.",
+              { retryAt: new Date(now() + 1000).toISOString() });
+            if (existsSync(holdFile)) unlinkSync(holdFile);
+            return;
+          }
           if (codespaceConnectionFailure(error)) {
             const attempts = (job.attempts || 0) + 1;
             const retryAt = new Date(Math.max(Date.parse(error.retryAt) || 0,

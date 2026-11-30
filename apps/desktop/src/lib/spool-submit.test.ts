@@ -72,27 +72,27 @@ it("does not discover agents across registered projects before publishing a new 
   expect((await submitSpoolTask(root, input)).state).toBe("accepted");
   expect(fs.readdir).not.toHaveBeenCalled();
 });
-it("still rejects invalid shared instructions instead of skipping linked-prompt validation", async () => {
+it("rejects removed linked instructions before publishing a task", async () => {
   await fs.writeFile(join(root, "agents", "engineer.md"), "---\nshared_prompt: \"relative.md\"\n---\n# Instructions");
-  await expect(submitSpoolTask(root, input)).rejects.toMatchObject({ status: 503 });
+  await expect(submitSpoolTask(root, input)).rejects.toMatchObject({ status: 400 });
   expect(await fs.readdir(join(root, "queues", "incoming"))).toEqual([]);
 });
-it("uses the explicitly registered control directory for a native provider without local setup or agent defaults", async () => {
-  const workspace = join(root, "assigned-control");
-  await fs.mkdir(workspace);
+it.each(["missing", "stale", "invalid"])("submits provider chat without consulting %s legacy runner configuration", async configurationState => {
   await fs.writeFile(join(root, "spool.json"), JSON.stringify({
     copilotProviders: { engineer: { command: process.execPath, args: [], workingDirectory: "/workspaces/1JS" } },
   }));
-  await expect(submitSpoolTask(root, input)).rejects.toMatchObject({ status: 503, rejected: true });
-  expect(await fs.readdir(join(root, "queues", "incoming"))).toEqual([]);
-  const configuration = join(root, ".runner", "automation");
-  await fs.mkdir(configuration, { recursive: true });
-  await fs.writeFile(join(configuration, "spool-runners.json"), JSON.stringify({ agent_workspaces: { engineer: workspace } }));
-  await submitSpoolTask(root, input);
+  if (configurationState !== "missing") {
+    const configuration = join(root, ".runner", "automation");
+    await fs.mkdir(configuration, { recursive: true });
+    await fs.writeFile(join(configuration, "spool-runners.json"), configurationState === "invalid" ? "obsolete invalid JSON"
+      : JSON.stringify({ agent_workspaces: { engineer: join(root, "does-not-exist") } }));
+  }
+  const first = await submitSpoolTask(root, input);
+  expect(await submitSpoolTask(root, input)).toEqual(first);
+  expect(await fs.readdir(join(root, "queues", "incoming"))).toEqual([`manual-${input.requestId}.json`]);
   expect(JSON.parse(await fs.readFile(queue(), "utf8"))).toMatchObject({
-    workspace, prompt: input.prompt, agent: "engineer",
+    workspace: null, prompt: input.prompt, agent: "engineer", session_id: null,
   });
-  expect(await fs.readdir(workspace)).toEqual([]);
   expect(await fs.readFile(join(root, "agents", "engineer.md"), "utf8")).toBe("# Instructions");
 });
 it("publishes supported model preferences without altering the agent or duplicating retries", async () => {

@@ -118,17 +118,21 @@ it("round-trips multiline per-turn instructions without changing the initial pro
   await saveAgentPrompt(root, "engineer", { ...saved, prompt: "" }, "turn");
   expect(await actual.readFile(file(), "utf8")).toBe(original);
 });
-it("keeps per-turn instructions local for linked agents and supports headerless agents", async () => {
+it("supports per-turn instructions for headerless agents", async () => {
   await fs.writeFile(file("plain"), "Initial instructions");
   const before = await readAgentPrompt(root, "plain", "turn");
   await saveAgentPrompt(root, "plain", { ...before, prompt: "Every turn" }, "turn");
   expect((await readAgentPrompt(root, "plain")).prompt).toBe("Initial instructions");
-  await fs.writeFile(file(), `---\nshared_prompt: ${JSON.stringify(file("plain"))}\n---\nPrivate context`);
-  const local = await readAgentPrompt(root, "engineer", "turn");
-  const saved = await saveAgentPrompt(root, "engineer", { ...local, prompt: "Local reminder" }, "turn");
-  expect(await readAgentPrompt(root, "engineer", "turn")).toEqual(saved);
-  expect((await readAgentPrompt(root, "plain", "turn")).prompt).toBe("Every turn");
-  expect(await actual.readFile(file(), "utf8")).toContain("---\nPrivate context");
+});
+it("refuses legacy links without reading or editing another agent's prompt", async () => {
+  const before = await readAgentPrompt(root, "engineer");
+  await fs.writeFile(file("linked"), `---\nshared_prompt: ${JSON.stringify(file())}\n---\nPrivate context`);
+  vi.mocked(fs.readFile).mockClear();
+  await expect(readAgentPrompt(root, "linked")).rejects.toMatchObject({ status: 400 });
+  expect(fs.readFile).toHaveBeenCalledTimes(1);
+  expect(fs.readFile).toHaveBeenCalledWith(join(await actual.realpath(root), "agents", "linked.md"));
+  await expect(saveAgentPrompt(root, "linked", { ...before, prompt: "Do not propagate" })).rejects.toMatchObject({ status: 400 });
+  expect(await readAgentPrompt(root, "engineer")).toEqual(before);
 });
 it.each(['per_turn_prompt: "unterminated', 'per_turn_prompt: "one"\nper_turn_prompt: "two"'])(
   "rejects malformed per-turn configuration: %s", async field => {

@@ -11,7 +11,7 @@ import { performanceHandoff, renderPerformanceTask } from "../handoff.mjs";
 import { renderSpoolTaskPrompt } from "../../../bridge/queue.mjs";
 import { withAdmission } from "../../../bridge/admission.mjs";
 import { artifactFixture, buildCall, emitArtifacts, proofFixture } from "./fixtures.js";
-import { runnerEngine } from "../../../bridge/native-supervisor.mjs";
+import { runnerEngine } from "../../../bridge/engine-path.mjs";
 
 async function handoffFixture(t) {
   const f = proofFixture(t), calls = [];

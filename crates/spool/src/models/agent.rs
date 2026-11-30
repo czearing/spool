@@ -138,6 +138,10 @@ impl AgentConfig {
                 let line = line.trim();
                 if let Some((k, v)) = line.split_once(':') {
                     let k = k.trim();
+                    anyhow::ensure!(
+                        k != "shared_prompt",
+                        "Linked agent prompts are no longer supported. Replace the reference with this agent's own instructions."
+                    );
                     if [
                         "model",
                         "description",
@@ -203,7 +207,7 @@ impl AgentConfig {
                 icon,
                 max_concurrent_runs,
                 concurrency_explicit: seen.contains("max_concurrent_runs"),
-                system_prompt: spool_agent_prompts::resolve(header, body)?,
+                system_prompt: body.trim().to_owned(),
                 per_turn_prompt,
                 path,
             });

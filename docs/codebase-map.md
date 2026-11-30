@@ -15,13 +15,13 @@ Use this map to find the owner of a change before editing.
 | Task queues and scheduler admission | `crates/spool/src/queue`; `crates/spool/src/engine/orchestrator.rs`, `operator.rs` |
 | Provider sessions and streaming | `crates/spool/src/copilot`; `packages/runners/packages/repository-mcp/src/copilot-autopilot.mjs` |
 | Daemon launch and exclusive ownership | `crates/spool/src/engine/background.rs`, `ownership.rs` |
-| Shared prompt/workspace resolution | `crates/agent-prompts/src/lib.rs` |
-| Native runner supervision | `crates/spool/src/engine/runner_supervisor.rs`; `packages/runners/bridge/native-supervisor.mjs` |
+| Agent workspace defaults and validation | `crates/agent-prompts/src/lib.rs` |
+| Scheduled prompts and durable occurrence publication | `crates/spool/src/schedules`; `apps/desktop/src/lib/schedule-route.ts`, `schedule-engine.ts` |
+| Scheduled-task UI | `apps/desktop/src/components/schedules-page.tsx`, `schedule-form.tsx` |
 | Independent runner service lifetime | `crates/spool/src/engine/runner_host.rs`, `runner_retry.rs`; `apps/desktop/src-tauri/src/runner_runtime.rs` |
 | Indexed, paginated history | `apps/desktop/src/lib/board-read-model.ts`, `agent-jobs.ts`; `apps/desktop/src/hooks/use-agent-jobs.ts` |
 | Failure provenance and legacy receipts | `crates/spool/src/engine/task_result.rs`; `packages/runners/bridge/task-failure.mjs` |
 | Automation and scanner policy | `packages/runners/bridge`, `packages/runners/scanners` |
-| Workflow contracts | `packages/workflow/index.mjs`, `index.d.ts` |
 | Application windows, tray, and IPC | `apps/desktop/src-tauri/src` |
 | Desktop development HTTP adapter | `apps/desktop/dev/api-plugin.ts`, `http.ts` |
 | Runtime packaging | `apps/desktop/scripts/build-backend.mjs`, `build-runners.mjs`, `build-copilot-runtime.mjs` |
@@ -37,9 +37,10 @@ For a desktop behavior change, follow the component through `src/platform`, the
 backend dispatcher, its API handler, and the owning application library or native
 engine command. Keep the native stdio and development HTTP behavior aligned.
 
-For automated work, follow the scanner policy into the runner bridge and then the
-native command boundary. Queue admission and provider/session ownership remain in
-the engine; a JavaScript caller must not duplicate those state transitions.
+For automated work, follow a saved prompt through the schedule API and native
+scheduler into the existing task queue. Repository tools remain independently
+callable. Queue admission and provider/session ownership remain in the engine;
+a JavaScript caller must not duplicate those state transitions.
 
 ## Find the matching tests
 

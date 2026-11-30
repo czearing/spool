@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { createHandoffLedger, runManagedRunner } from "../../packages/bohemia-agent-tooling/src/index.js";
 
 import { createActivityLog } from "./lib/activity-log.mjs";
@@ -68,20 +69,22 @@ return runManagedRunner(entryUrl, async lifecycle => {
   await lifecycle.poll({
     scan: options.wrapScan ? () => options.wrapScan(scan) : scan,
     once, intervalMs: config.pollSeconds * 1000,
-    async onError(error) {
-      scanFailurePendingRecovery = true;
-      await activity("scan_failed", { error: error.message });
-      try {
-        await writeStatus({ lastError: error.message });
-      } catch (statusError) {
-        await activity("status_write_failed", { error: statusError.message });
-      }
-    },
+    onError: recordScanFailure,
   });
 
   await activity("runner_stopped", { pid: process.pid });
 
-  async function scan() {
+  async function recordScanFailure(error) {
+    scanFailurePendingRecovery = true;
+    await activity("scan_failed", { error: error.message });
+    try {
+      await writeStatus({ lastError: error.message });
+    } catch (statusError) {
+      await activity("status_write_failed", { error: statusError.message });
+    }
+  }
+
+  async function scan(deliver = true) {
     await queue.recoverPendingRetries?.();
     const state = await readState(stateFile);
     const scanned = await scanPullRequests(config);
@@ -178,7 +181,7 @@ return runManagedRunner(entryUrl, async lifecycle => {
       reviewRevisions: revisions.observations,
       updatedAt: new Date().toISOString(),
     });
-    const delivered = await deliverQueuedWork(config, {
+    const deliverWork = () => deliverQueuedWork(config, {
       queue, ledger, activity,
       prepareWorkspace: options.prepareWorkspace,
       pullRequests: report.eligible,
@@ -196,11 +199,6 @@ return runManagedRunner(entryUrl, async lifecycle => {
         return current.eligible.some((entry) => entry.id === pr.id && entry.sourceCommit === pr.sourceCommit);
       },
     });
-    if (delivered || additions.length > 0) {
-      await activity(delivered ? "reviews_delivered" : "delivery_deferred", {
-        newAssignments: additions.length,
-      });
-    }
     const nextScan = new Date(Date.now() + config.pollSeconds * 1000).toISOString();
     const pullRequests = report.detected.map((pr) => {
       const taskKey = reviewTaskKey(pr.id, pr.sourceCommit);
@@ -239,7 +237,7 @@ return runManagedRunner(entryUrl, async lifecycle => {
       waitingForCi: 0,
       waitingForAdmission,
       ignored: report.detected.filter((pr) => !pr.eligible).length,
-      delivered,
+      delivered: false,
       agent: config.agentName || config.agentId,
       nextScan,
       pollSeconds: config.pollSeconds,
@@ -268,6 +266,41 @@ return runManagedRunner(entryUrl, async lifecycle => {
       await activity("scan_completed", { ...scanSummary, nextScan });
     }
     scanFailurePendingRecovery = false;
+    if (!deliver) return;
+
+    // Discovery owns no checkout. Keep observing assignments while the single delivery holds it.
+    const controller = new AbortController();
+    const discovery = async () => {
+      while (!controller.signal.aborted) {
+        try {
+          await delay(config.pollSeconds * 1000, undefined, { signal: controller.signal });
+        } catch (error) {
+          if (error.name === "AbortError") return;
+          throw error;
+        }
+        try {
+          await scan(false);
+        } catch (error) {
+          await recordScanFailure(error);
+        }
+      }
+    };
+    let discoveryError;
+    const observing = (once ? Promise.resolve() : discovery()).catch(error => { discoveryError = error; });
+    let delivered;
+    try {
+      delivered = await deliverWork();
+    } finally {
+      controller.abort();
+      await observing;
+    }
+    if (discoveryError) throw discoveryError;
+    if (delivered || additions.length > 0) {
+      await activity(delivered ? "reviews_delivered" : "delivery_deferred", {
+        newAssignments: additions.length,
+      });
+    }
+    lifecycle.observe({ delivered });
   }
 
   function queueReason(queueState, reasons) {
@@ -293,7 +326,7 @@ return runManagedRunner(entryUrl, async lifecycle => {
       ado: await readAdoMetrics().catch((error) => ({ error: error.message })),
       ...update,
     };
-    lifecycle.publish(lastStatus);
+    lifecycle.publish({ ...lifecycle.status, ...lastStatus });
   }
 
 });

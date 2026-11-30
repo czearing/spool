@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { readRunnerState } from "../packages/bohemia-agent-tooling/src/supervisor.js";
 import { runnerEndpoint } from "../packages/bohemia-agent-tooling/src/runner-runtime.js";
 import { agents } from "./config.mjs";
-import { validId } from "./workflow-schema.mjs";
 import { runtimeRoot } from "./runtime-root.mjs";
 
 function processAlive(pid) {
@@ -33,7 +32,7 @@ function probe(entry) {
 
 export async function runnerStates(names, root = path.join(runtimeRoot(), "runners")) {
   return Promise.all(names.map(async name => {
-    if (!Object.hasOwn(agents, name) && !validId(name)) throw new Error(`Unknown runner: ${name}`);
+    if (!Object.hasOwn(agents, name) && !/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Error(`Unknown runner: ${name}`);
     const directory = path.join(root, name), entry = path.join(directory, "run.mjs");
     const state = readRunnerState({ name, directory, entry });
     const progressAge = Date.now() - Date.parse(state.status?.preparation?.progressAt || "");

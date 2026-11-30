@@ -4,7 +4,8 @@ import { getProjects } from "../../../../../../lib/projects";
 type Context = { params: Promise<{ project: string; agent: string }> };
 function promptScope(request: Request) {
   const scope = new URL(request.url).searchParams.get("scope");
-  return scope === "context" || scope === "turn" ? scope : "prompt";
+  if (scope !== null && scope !== "prompt" && scope !== "turn") throw new AgentError("Unknown prompt scope.", 400);
+  return scope === "turn" ? "turn" : "prompt";
 }
 function sameOrigin(request: Request) {
   const host = request.headers.get("host");

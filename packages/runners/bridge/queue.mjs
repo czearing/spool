@@ -131,7 +131,7 @@ export function createSpoolQueue(store, { agent, workspace, runner, identity = r
     },
     async createIssue(issue) {
       if (issue.assigneeAgentId !== agent) throw new Error("Spool runner cannot silently change the configured agent");
-      if (runner !== "backlog" && !nativeDispatch && !preparation) throw new Error("Spool handoff requires successful Bohemia preparation");
+      if (!["backlog", "pr-reviewer"].includes(runner) && !nativeDispatch && !preparation) throw new Error("Spool handoff requires successful Bohemia preparation");
       if (issue.submissionId !== undefined && (typeof issue.submissionId !== "string" || !issue.submissionId.trim())) {
         throw new Error("Spool submissionId must be a nonempty evidence identity");
       }
@@ -143,13 +143,13 @@ export function createSpoolQueue(store, { agent, workspace, runner, identity = r
           ...(issue.acceptance ? { acceptance: issue.acceptance } : {}) } }));
     },
     async retryIssue(id, issue, failedAt) {
-      if (runner !== "pr-reviewer" || issue.assigneeAgentId !== agent || !preparation) {
-        throw new Error("Reviewer retry requires verified preparation and the original reviewer");
+      if (runner !== "pr-reviewer" || issue.assigneeAgentId !== agent) {
+        throw new Error("Reviewer retry requires the original reviewer");
       }
       const key = `${identity}:retry:${digest(`${id}:${failedAt}`)}`;
       const existing = store.submission(key);
       if (existing) return convert(existing.task);
-      const preparedRestart = preparation.execution?.kind === "codespace";
+      const preparedRestart = preparation?.execution?.kind === "codespace";
       const restartId = digest(`reviewer-startup:${key}${preparedRestart ? `:${preparation.leaseToken}` : ""}`).slice(0, 32)
         .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
       const restarted = readJson(path.join(store.root, "controls", "results", `${restartId}.json`));
@@ -180,6 +180,11 @@ export function createSpoolQueue(store, { agent, workspace, runner, identity = r
         if (preparedRestart) await controls.submitPreparedReviewerRestart(request, preparation);
         else controls.submit(request);
         throw new Error("Waiting for safe restart of the original reviewer task");
+      }
+      if (!preparation) {
+        createControls(store).submit({ id: restartId, kind: "message", taskId: id,
+          message: renderPrompt(issue.description) });
+        throw new Error("Waiting for continuation of the original reviewer task");
       }
       return convert(await store.submit({
         key, agent, workspace, resumeId: id, expectedUpdatedAt: failedAt, title: previous.title,

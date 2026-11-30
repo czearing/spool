@@ -20,10 +20,9 @@ test(`backend stays independent when runner service startup ${failed ? "fails" :
     import { existsSync, writeFileSync } from "node:fs";
     import { dirname, join } from "node:path";
     import { setTimeout } from "node:timers/promises";
-    export async function startRunnerService(registry, options) {
+    export async function startRunnerService(registry) {
       const root = dirname(registry);
       writeFileSync(join(root, "starting"), "");
-      if (options.runnersEnabled !== false) throw new Error("Runners must default off.");
       ${failed ? 'throw new Error("Fixture runner startup failed");' : `
       while (!existsSync(join(root, "release"))) await setTimeout(10);
       return { stop: async () => { writeFileSync(join(root, "stopped"), ""); } };`}

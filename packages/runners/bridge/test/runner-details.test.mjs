@@ -27,11 +27,11 @@ test("script/cadence come from runner definitions and config, never private stat
   assert.doesNotMatch(JSON.stringify(details), /PRIVATE/);
   assert.throws(() => runnerDetails(f.row, { scan_interval_seconds: 0 }, f.runtime), /interval/);
 });
-test("custom repository refreshes report workflow scheduling without leaking node configuration", t => {
+test("legacy graph fields no longer enable repository actions or leak their configuration", t => {
   const f = setup(t), setting = { intervalSeconds: 60,
     nodes: [{ kind: "repository", operation: "refresh", command: "PRIVATE", prompt: "PRIVATE" }] };
   const details = runnerDetails({ ...f.row, runner: "custom-check" }, setting, f.runtime);
-  assert.equal(details.repository.mode, "workflow");
+  assert.equal(details.repository.mode, "none");
   assert.doesNotMatch(JSON.stringify(details), /PRIVATE/);
 });
 

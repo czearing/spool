@@ -218,16 +218,21 @@ test("queued reviewer input never bypasses live ownership or uncertain-delivery 
   }
 });
 
-test("reviewer failures resume the same task and conversation once per failure generation", async t => {
+test("unprepared reviewer failures resume the same task and conversation once per failure generation", async t => {
   const f = fixture(t);
+  const refresh = nativeControls(t, f.root);
   const queue = createSpoolQueue(f.store, { agent: "pr-reviewer", workspace: f.workspace, runner: "pr-reviewer" });
-  queue.setPreparation({ ready: true, repoRoot: f.workspace, branch: "review/original", commit: "a".repeat(40) });
   const failedAt = "2026-09-28T00:00:00Z";
   f.put({ id: "original-review", agent: "pr-reviewer", session_id: "original-session",
     updated_at: failedAt, comments: [{ author: "reviewer", message: "Approval already verified" }] }, "failed");
   writeJson(path.join(f.store.records, "task-original-review.json"), { runner: "pr-reviewer", taskId: "original-review" });
   const issue = { assigneeAgentId: "pr-reviewer", description: "Finish notification only" };
-  const first = await queue.retryIssue("original-review", issue, failedAt);
+  const retry = async failed => {
+    await assert.rejects(queue.retryIssue("original-review", issue, failed), /Waiting for continuation/);
+    refresh();
+    return queue.retryIssue("original-review", issue, failed);
+  };
+  const first = await retry(failedAt);
   assert.equal(first.id, "original-review");
   assert.equal(f.store.task(first.id).session_id, "original-session");
   assert.equal(f.store.task(first.id).comments[0].message, "Approval already verified");
@@ -240,13 +245,13 @@ test("reviewer failures resume the same task and conversation once per failure g
   const nextFailure = "2026-09-28T00:02:00Z";
   f.put({ ...f.store.task(first.id), updated_at: nextFailure }, "failed");
   await assert.rejects(queue.retryIssue(first.id, issue, "2026-09-28T00:01:00Z"), /changed before continuation/);
-  assert.equal((await queue.retryIssue(first.id, issue, nextFailure)).id, first.id);
+  assert.equal((await retry(nextFailure)).id, first.id);
   assert.equal(f.store.task(first.id).session_id, "original-session");
   finishTask(f, first.id, "failed");
   const interruptedAt = "2026-09-28T00:04:00Z";
   f.put({ ...f.store.task(first.id), updated_at: interruptedAt }, "failed");
   f.store.publish = () => assert.fail("Native continuations must never use runner queue publication");
-  await queue.retryIssue(first.id, issue, interruptedAt);
+  await retry(interruptedAt);
   await queue.recoverPendingRetries();
   assert.equal(f.store.task(first.id).status, "incoming");
   assert.equal(f.store.task(first.id).session_id, "original-session");

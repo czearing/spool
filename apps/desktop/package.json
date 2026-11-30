@@ -42,7 +42,6 @@
     "@lexical/selection": "0.51.0",
     "@lexical/table": "0.51.0",
     "@lexical/utils": "0.51.0",
-    "@spool/workflow": "file:../../packages/workflow",
     "@tanstack/react-query": "5.103.1",
     "@tanstack/react-table": "8.21.3",
     "@tanstack/react-virtual": "3.14.13",
@@ -57,11 +56,6 @@
     "recharts": "3.10.1",
     "streamdown": "2.6.0",
     "use-stick-to-bottom": "1.1.6"
-  },
-  "dependenciesMeta": {
-    "@spool/workflow": {
-      "injected": true
-    }
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",

@@ -17,7 +17,7 @@ async function fixture(t) {
   await mkdir(path.join(source, "node_modules", "harper.js"), { recursive: true });
   await mkdir(path.join(source, "scanners"));
   await write("package.json", '{"type":"module"}');
-  await write("bridge/run.mjs", 'export const ready = true;');
+  await write("bridge/application.mjs", 'export const ready = true;');
   for (const relative of ["index.mjs", "worker.mjs", "errors.mjs", "codespaces/copilot.mjs",
     "codespaces/application.mjs", "codespaces/application-browser.mjs", "codespaces/application-vm.mjs",
     "codespaces/application-auth-source.mjs", "codespaces/application-broker.mjs",
@@ -98,7 +98,7 @@ test("changed runtime content identifies the file and preserves the working bund
   await writeFile(path.join(f.target, "working"), "preserved");
   await f.write("packages/repository-mcp/src/codespaces/copilot.mjs",
     'import { writeFileSync } from "node:fs"; ' +
-    'writeFileSync(new URL("../../../../bridge/run.mjs", import.meta.url), "export const ready = false;");');
-  await assert.rejects(buildRunners(f), /content differs from source: bridge\/run\.mjs/);
+    'writeFileSync(new URL("../../../../bridge/application.mjs", import.meta.url), "export const ready = false;");');
+  await assert.rejects(buildRunners(f), /content differs from source: bridge\/application\.mjs/);
   assert.equal(await readFile(path.join(f.target, "working"), "utf8"), "preserved");
 });

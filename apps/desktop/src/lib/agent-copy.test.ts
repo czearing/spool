@@ -1,11 +1,10 @@
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { agentCatalog, copyAgent } from "./agent-copy";
 import { deleteAgent, readAgentPrompt, saveAgentPrompt } from "./agents";
 import { deleteProject, getProjects } from "./projects";
-import { sharedPromptFile } from "./shared-prompts";
 import { GET, POST } from "../app/api/projects/[project]/agent-copy/route";
 
 const sandbox = vi.hoisted(() => ({ data: "" }));
@@ -29,23 +28,13 @@ afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 async function draft(name = "designer") {
   return { name, sourceProject: "source", sourceAgent: "designer", revision: (await readAgentPrompt(source, "designer")).revision };
 }
-async function legacyLink(name = "linked", reference?: string) {
-  reference ??= join(await realpath(source), "agents", "designer.md");
-  const file = join(target, "agents", `${name}.md`);
-  await writeFile(file, `---\nmodel: linked-model\nshared_prompt: ${JSON.stringify(reference)}\n---\nPrivate source-project context`);
-  return file;
-}
 it("copies instructions and settings without creating a shared reference or modifying the source", async () => {
   const before = await readFile(join(source, "agents", "designer.md"), "utf8");
   expect(await copyAgent("target", await draft())).toEqual({ name: "designer", copied: true });
   const a = await readAgentPrompt(source, "designer"), b = await readAgentPrompt(target, "designer");
   expect(b.prompt).toBe(a.prompt);
-  expect(a.shared).toBeUndefined();
-  expect(b.shared).toBeUndefined();
-  expect(b.linked).toBeUndefined();
   expect(await readFile(join(source, "agents", "designer.md"), "utf8")).toBe(before);
   expect(await readFile(join(target, "agents", "designer.md"), "utf8")).toBe(before);
-  expect(sharedPromptFile(await readFile(join(target, "agents", "designer.md"), "utf8"))).toBeUndefined();
 });
 it("keeps source and copied edits independent in both directions", async () => {
   await copyAgent("target", await draft());
@@ -105,44 +94,11 @@ it("keeps the catalog project-scoped and reports unknown projects explicitly", a
   await expect(copyAgent("missing", await draft())).rejects.toMatchObject({ status: 404 });
   await expect(agentCatalog("missing")).rejects.toMatchObject({ status: 404 });
 });
-it("flattens an existing linked agent into an independent snapshot without its private project context", async () => {
-  await legacyLink();
-  const preview = await readAgentPrompt(target, "linked");
-  await copyAgent("source", { name: "standalone", sourceProject: "target", sourceAgent: "linked", revision: preview.revision });
-  const copied = await readFile(join(source, "agents", "standalone.md"), "utf8");
-  expect(copied).toContain("model: linked-model");
-  expect(copied).toContain("Research before recommending");
-  expect(copied).not.toMatch(/shared_prompt|Private source-project context/);
-  await deleteAgent(target, "linked");
-  await deleteAgent(source, "designer");
-  expect((await readAgentPrompt(source, "standalone")).prompt).toBe(preview.prompt);
-});
-it("leaves existing legacy links readable, editable, and protected from source deletion", async () => {
-  await legacyLink();
-  const preview = await readAgentPrompt(target, "linked");
-  expect(preview.linked).toBe(true);
-  await saveAgentPrompt(target, "linked", { ...preview, prompt: "Updated legacy role" });
-  expect((await readAgentPrompt(source, "designer")).prompt).toBe("Updated legacy role");
-  expect((await readAgentPrompt(target, "linked", "context")).prompt).toBe("Private source-project context");
-  await expect(deleteAgent(source, "designer")).rejects.toMatchObject({ status: 409 });
-  await expect(deleteProject("source")).rejects.toMatchObject({ status: 409 });
-});
-it("rejects missing, unregistered, or cyclic legacy instructions without publishing partial copies", async () => {
-  await legacyLink("missing", join(await realpath(source), "agents", "missing.md"));
-  await expect(copyAgent("source", { name: "copy", sourceProject: "target", sourceAgent: "missing", revision: "a".repeat(64) })).rejects.toThrow("missing");
-  const file = await legacyLink("cycle", join(await realpath(target), "agents", "cycle.md"));
-  await expect(copyAgent("source", { name: "copy", sourceProject: "target", sourceAgent: "cycle", revision: "a".repeat(64) })).rejects.toThrow("circular");
-  await writeFile(file, `---\nshared_prompt: ${JSON.stringify(join(root, "unknown", "designer.md"))}\n---\nLocal only`);
-  await expect(copyAgent("source", { name: "copy", sourceProject: "target", sourceAgent: "cycle", revision: "a".repeat(64) })).rejects.toThrow("project is unavailable");
-  expect(await readdir(join(source, "agents"))).toEqual(["designer.md"]);
-});
-it("enforces the editor size limit when flattening a legacy role plus instance settings", async () => {
-  await writeFile(join(source, "agents", "designer.md"), "x".repeat(120000));
-  const file = await legacyLink();
-  const content = await readFile(file, "utf8");
-  await writeFile(file, content.replace("model: linked-model", `description: "${"x".repeat(20000)}"`));
-  const preview = await readAgentPrompt(target, "linked");
-  await expect(copyAgent("source", { name: "copy", sourceProject: "target", sourceAgent: "linked", revision: preview.revision })).rejects.toMatchObject({ status: 413 });
+it("rejects removed prompt references instead of following them or publishing a partial copy", async () => {
+  const file = join(source, "agents", "designer.md"), before = await draft();
+  await writeFile(file, `---\nshared_prompt: ${JSON.stringify(join(target, "agents", "other.md"))}\n---\nLocal context`);
+  await expect(copyAgent("target", before)).rejects.toMatchObject({ status: 400, message: expect.stringContaining("no longer supported") });
+  expect(await readdir(join(target, "agents"))).toEqual([]);
   expect(await readdir(join(source, "agents"))).toEqual(["designer.md"]);
 });
 it("serves the copy catalog and validates copy requests before creating an agent", async () => {

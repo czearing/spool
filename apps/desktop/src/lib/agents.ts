@@ -3,10 +3,9 @@ import { lstat, open, readFile, readdir, realpath, rename, rm, writeFile } from 
 import { join } from "node:path";
 import { hasCode } from "./file-snapshot";
 import { agentHeader } from "./agent-frontmatter";
-import { readSharedPrompt, saveSharedPrompt, sharedPromptFile, sharedPromptUsers } from "./shared-prompts";
 
-export type AgentPrompt = { id: string; prompt: string; revision: string; shared?: boolean; linked?: boolean; scope?: "turn" };
-type PromptScope = "prompt" | "context" | "turn";
+export type AgentPrompt = { id: string; prompt: string; revision: string; scope?: "turn" };
+type PromptScope = "prompt" | "turn";
 export class AgentError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
@@ -68,8 +67,12 @@ async function lockAgent(file: string) {
   }
 }
 export async function withAgentLock<T>(root: string, id: string, action: () => Promise<T>): Promise<T> {
-  const { file } = await agentFile(root, id), lock = await lockAgent(file);
-  try { await agentFile(root, id); return await action(); }
+  const { file } = await agentFile(root, id);
+  return withAgentFileLock(file, async () => { await agentFile(root, id); return action(); });
+}
+export async function withAgentFileLock<T>(file: string, action: () => Promise<T>): Promise<T> {
+  const lock = await lockAgent(file);
+  try { return await action(); }
   finally { await lock.close(); await rm(`${file}.lock`); }
 }
 export async function readAgentSource(root: string, id: string) {
@@ -78,17 +81,15 @@ export async function readAgentSource(root: string, id: string) {
   let source: string;
   try { source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(file)); }
   catch (error) { if (error instanceof TypeError) throw new AgentError("Agent prompts must contain valid UTF-8 text."); throw error; }
+  if (/^[ \t]*shared_prompt[ \t]*:/m.test(agentHeader(source).text))
+    throw new AgentError("Linked agent prompts are no longer supported. Replace the reference with this agent's own instructions.", 400);
   return { file, source, mode: stats.mode };
 }
 export async function readAgentPrompt(root: string, id: string, scope: PromptScope = "prompt"): Promise<AgentPrompt> {
   try {
-    const { source, file } = await readAgentSource(root, id);
+    const { source } = await readAgentSource(root, id);
     if (scope === "turn") return { id, prompt: turnPrompt(source), revision: revision(source), scope };
-    const shared = sharedPromptFile(source);
-    if (scope === "context" && !shared) throw new AgentError("This agent does not use shared instructions.");
-    if (shared && scope === "prompt") return { id, ...await readSharedPrompt(shared), shared: true, linked: true };
-    return { id, prompt: splitPrompt(source).prompt, revision: revision(source),
-      ...(shared ? { shared: true, linked: true } : (await sharedPromptUsers(file)).length ? { shared: true } : {}) };
+    return { id, prompt: splitPrompt(source).prompt, revision: revision(source) };
   } catch (error) { if (hasCode(error, "ENOENT")) throw new AgentError("Agent not found.", 404); throw error; }
 }
 export async function saveAgentPrompt(root: string, id: string, input: unknown, scope: PromptScope = "prompt"): Promise<AgentPrompt> {
@@ -104,18 +105,9 @@ export async function saveAgentPrompt(root: string, id: string, input: unknown, 
   const lock = await lockAgent(file);
   try {
     current = await readAgentSource(root, id);
-    const shared = sharedPromptFile(current.source);
-    if (scope === "context" && !shared) throw new AgentError("This agent does not use shared instructions.");
-    if (scope === "context" && Buffer.byteLength(input.prompt) > 16000) throw new AgentError("Project instructions must be under 16 KB.", 413);
-    if (shared && scope === "prompt") {
-      const saved = await saveSharedPrompt(shared, { prompt: input.prompt, revision: input.revision });
-      return { id, prompt: saved.prompt, revision: saved.revision, shared: true, linked: true };
-    }
     if (revision(current.source) !== input.revision) {
       throw new AgentError("This prompt changed on disk. Your edits are kept here; reload to review the latest version before saving.", 409);
     }
-    const sharing = scope !== "turn" && !shared && (await sharedPromptUsers(file)).length > 0;
-    if (sharing && !input.prompt.trim()) throw new AgentError("Shared instructions cannot be empty.");
     const { prefix, suffix } = splitPrompt(current.source);
     const newline = current.source.includes("\r\n") ? "\r\n" : "\n";
     const prompt = input.prompt.trimEnd().replace(/\r?\n/g, newline);
@@ -126,15 +118,12 @@ export async function saveAgentPrompt(root: string, id: string, input: unknown, 
       throw new AgentError("This prompt changed while saving. Your edits have not overwritten it.", 409);
     }
     await rename(temporary, file);
-    return { id, prompt, revision: revision(source), ...(scope === "turn" ? { scope } :
-      shared ? { shared: true, linked: true } : sharing ? { shared: true } : {}) };
+    return { id, prompt, revision: revision(source), ...(scope === "turn" ? { scope } : {}) };
   } finally { await lock.close(); await rm(temporary, { force: true }); await rm(lockFile); }
 }
 export async function deleteAgent(root: string, id: string) {
   const { file } = await agentFile(root, id), lock = await lockAgent(file);
   try {
-    const users = await sharedPromptUsers(file);
-    if (users.length) throw new AgentError(`This prompt is shared with ${users.map(user => `${user.project} / ${user.agent}`).join(", ")}. Remove those linked agents before deleting the source.`, 409);
     await agentFile(root, id);
     await rm(file);
   } finally { await lock.close(); await rm(`${file}.lock`); }

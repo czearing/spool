@@ -22,8 +22,6 @@ pub enum Commands {
         #[arg(long)]
         detach: bool,
     },
-    /// Supervise application runner workers over the private stdio protocol
-    RunnerSupervisor,
     /// Host application runners independently of the desktop window and IPC backend
     RunnerHost {
         #[arg(long)]
@@ -55,6 +53,8 @@ pub enum Commands {
     },
     /// Print a one-shot status table of all agents and queues
     Status,
+    /// Manage scheduled agent prompts: JSON request on stdin, JSON response on stdout
+    Schedules,
     /// Reserve an idle task whose first conversation starts on a prepared continuation
     Reserve {
         #[arg(long)]

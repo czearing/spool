@@ -17,9 +17,6 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.3.1
         version: 2.3.1
-      '@spool/workflow':
-        specifier: file:../workflow
-        version: file:../workflow
       acorn:
         specifier: 8.19.0
         version: 8.19.0
@@ -295,9 +292,6 @@ packages:
   '@modelcontextprotocol/server@2.3.1':
     resolution: {integrity: sha512-e59MfWuSssj6DoQ96JCTqdW1AXT5/XtnTl0WWd6MU1Ka434fFUGGosCLJbGNySDhHGvxQWoRWK137FXYFkYNWw==}
     engines: {node: '>=20'}
-
-  '@spool/workflow@file:../workflow':
-    resolution: {directory: ../workflow, type: directory}
 
   '@types/debug@4.1.13':
     resolution: {integrity: sha512-KSVgmQmzMwPlmtljOomayoR89W4FynCAi3E8PPs7vmDVPe84hT+vGPKkJfThkmXs0x0jAaa9U8uW8bbfyS2fWw==}
@@ -1266,8 +1260,6 @@ snapshots:
     dependencies:
       '@modelcontextprotocol/core': 2.3.1
       zod: 4.6.7
-
-  '@spool/workflow@file:../workflow': {}
 
   '@types/debug@4.1.13':
     dependencies:

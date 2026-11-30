@@ -8,11 +8,6 @@ import { createSpoolQueue } from "../queue.mjs";
 import { readJson, writeJson } from "../spool-store.mjs";
 import { withAdmission } from "../admission.mjs";
 import { configure } from "../config.mjs";
-import { eventConfiguration } from "../workflow-event-config.mjs";
-import { createEventPipeline, bindEventQueue, eventPreparer } from "../workflow-event-pipeline.mjs";
-import { eventRecipe, validateWorkflow, operationAvailable } from "@spool/workflow";
-import { inspectWorkflow } from "../workflow-inspection.mjs";
-import { runnerDetails } from "../runner-details.mjs";
 import { beginCiExperiment, recordCiOutcome } from "../ci-job.mjs";
 import { prReviewFingerprint } from "../../packages/bohemia-pr-mcp/src/pr-origin.mjs";
 
@@ -142,33 +137,18 @@ test("CI respects pause and workspace ownership and surfaces remote errors", asy
   const scan = createDiscoveryScan("ci", { ...f, listPullRequests: async () => { throw new Error("ADO unavailable"); } });
   await assert.rejects(scan(), /ADO unavailable/);
 });
-test("CI schema, preview, dispatch, repository policy and updater routing agree on the fixed cap", async t => {
-  const f = setup(t), input = { spool_dir: f.root, ci: { workspace_dir: f.workspace }, pr_updater: { enabled: true } };
-  const workflow = { id: "bohemia-ci", name: "Bohemia CI speed", kind: "custom", enabled: true,
-    workspace: f.workspace, intervalSeconds: 60, ...eventRecipe("ci", { agent: "ci" }) };
-  validateWorkflow(workflow);
-  assert.equal(operationAvailable({ operation: "dispatch-event" }, "ci"), true);
-  const { config } = configure(eventConfiguration(input, workflow), "ci", f.root);
+test("CI repository tools and updater routing agree on the fixed cap without a graph", async t => {
+  const f = setup(t), input = { spool_dir: f.root, ci: { enabled: true, workspace_dir: f.workspace }, pr_updater: { enabled: true } };
+  const { config } = configure(input, "ci", f.root);
   assert.equal(config.maxOpenPrs, 1);
   assert.equal(config.agentId, "ci");
   assert.equal(configure(input, "pr-updater", f.root).config.agentWorkspaces.ci, f.workspace);
-  assert.equal(runnerDetails({ runner: workflow.id }, workflow, f.runtime).repository.mode, "on-demand");
-  const preview = await inspectWorkflow(input, workflow);
-  assert.equal(preview.inspection[workflow.nodes.at(-1).id].prompt, discoveryPrompt("ci"));
-  const pipeline = createEventPipeline(workflow, { store: f.store, runtime: f.runtime,
-    verifyPreparation: async prepared => assert.equal(prepared.repoRoot, f.workspace) });
-  bindEventQueue(f.queue, pipeline);
-  const scan = createDiscoveryScan("ci", { ...f, config, prepare: eventPreparer(pipeline, f.prepare, f.workspace) });
+  const scan = createDiscoveryScan("ci", { ...f, config, prepare: f.prepare });
   const result = await scan();
   assert.equal(f.store.task(result.taskId).prompt, discoveryPrompt("ci"));
   assert.equal(f.store.metadata(result.taskId).preparation.ready, true);
   for (const cap of [0, 2, 3]) {
-    const over = structuredClone(workflow); over.nodes[0].maxOpenPrs = String(cap);
-    assert.throws(() => validateWorkflow(over), /1 to 1/);
+    assert.throws(() => configure({ ...input, ci: { ...input.ci, parameters: { maxOpenPrs: cap } } }, "ci", f.root), /1 to 1/);
     assert.throws(() => createDiscoveryScan("ci", { ...f, config: { ...config, maxOpenPrs: cap } }), /1 to 1/);
   }
-  const altered = structuredClone(workflow); altered.nodes.at(-1).prompt += "\nPublish without measurements.";
-  assert.throws(() => validateWorkflow(altered), /one-sentence/);
-  altered.nodes.at(-1).prompt = "{{event.prompt}}"; altered.nodes.at(-1).agent = "perf";
-  assert.throws(() => validateWorkflow(altered), /ci agent/);
 });

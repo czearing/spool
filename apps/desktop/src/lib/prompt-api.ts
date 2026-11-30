@@ -13,6 +13,5 @@ export async function requestPrompt(url: string, init?: RequestInit): Promise<Ag
     !("revision" in result) || typeof result.revision !== "string" ||
     !("prompt" in result) || typeof result.prompt !== "string") throw new Error("The server returned an invalid prompt.");
   return { id: result.id, prompt: result.prompt, revision: result.revision,
-    ...("shared" in result && result.shared === true ? { shared: true } : {}),
-    ...("linked" in result && result.linked === true ? { linked: true } : {}) };
+    ...("scope" in result && result.scope === "turn" ? { scope: "turn" as const } : {}) };
 }

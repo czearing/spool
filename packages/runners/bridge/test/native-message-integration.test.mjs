@@ -142,7 +142,7 @@ test(`runner and chat messages restore one conversation through ${native ? "dura
   const env = providerEnvironment(bin, { SPOOL_TEST_BINARY: binary, SPOOL_INTERACTIVE_ACP: "1",
     SPOOL_NATIVE_MESSAGE_FIXTURE: f.root });
   writeJson(path.join(f.root, "spool.json"), {
-    version: 1, defaultModel: "fixture-model", autopilot: false, ...(native ? { copilotProviders: {
+    version: 1, defaultModel: "fixture-model", autopilot: false, warmChatSeconds: 0, ...(native ? { copilotProviders: {
       "pr-updater": { command: process.execPath, args: [loader], workingDirectory: "/workspaces/native-fixture" },
     } } : {}),
   });

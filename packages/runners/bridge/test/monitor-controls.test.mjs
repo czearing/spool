@@ -21,24 +21,61 @@ function setup(t) {
 }
 const input = (taskId, status, expectedStatus) => ({ id: randomUUID(), kind: "status", taskId, status, expectedStatus });
 
+for (const code of ["EPERM", "EBUSY", "EACCES"])
+test(`native continuation handles ${code} during record publication`, async t => {
+  const f = setup(t), agent = "perf", session_id = randomUUID();
+  writeJson(path.join(f.root, "spool.json"), { copilotProviders: {
+    [agent]: { command: process.execPath, args: [], workingDirectory: "/workspaces/bohemia" },
+  } });
+  f.put({ id: "original", agent, session_id }, "completed");
+  let now = Date.now(), attempts = 0;
+  const controls = createMonitorControls(f.store, { now: () => now, refreshProcesses: async () => {
+    if (++attempts === 1) throw Object.assign(new Error("Record publication blocked"), { code, syscall: "rename" });
+  } });
+  const request = input("original", "in_progress", "completed");
+  controls.submit(request);
+  await controls.jobs();
+  if (code === "EACCES") {
+    assert.equal(controls.receipt(request.id).result.status, "failed");
+    return;
+  }
+  assert.equal(controls.receipt(request.id).status, "waiting");
+  assert.equal(existsSync(path.join(f.root, "controls", "results", `${request.id}.json`)), false);
+  assert.deepEqual(readdirSync(path.join(f.root, "controls", "workspace-holds")), []);
+  await controls.jobs();
+  assert.equal(attempts, 1, "Do not spin on a locked file");
+  now += 1001;
+  await controls.jobs();
+  assert.equal(attempts, 2);
+  assert.equal(controls.receipt(request.id).status, "submitted");
+  assert.equal(readJson(path.join(f.root, "controls", "requests", `${request.id}.json`)).taskId, "original");
+  assert.equal(f.store.task("original").session_id, session_id);
+});
+
 for (const priorityMessageVersion of [undefined, 1])
-test(`active user input requests priority delivery with daemon support ${priorityMessageVersion ?? "legacy"}`, t => {
+test(`VM user input requests priority delivery with daemon support ${priorityMessageVersion ?? "legacy"}`, t => {
   const f = setup(t);
+  writeJson(path.join(f.root, "spool.json"), { copilotProviders: {
+    perf: { command: process.execPath, args: [], workingDirectory: "/workspaces/bohemia" },
+  } });
   writeJson(path.join(f.root, "controls", "capabilities.json"), {
     version: 1, interactive: true, priorityMessageVersion, updatedAt: new Date().toISOString(),
   });
-  f.put({ id: "original", session_id: "original-session", provider: { pid: process.pid, token: "fixture" } }, "in_progress");
+  f.put({ id: "original", agent: "perf", session_id: "original-session",
+    provider: { pid: process.pid, token: "fixture" } }, "in_progress");
   const request = { id: randomUUID(), kind: "message", taskId: "original", message: "Read this now." };
   f.controls.submit(request);
-  const message = readJson(path.join(f.root, "controls", "requests", `${request.id}.json`));
-  assert.equal(message.message, request.message);
+  const messageFile = path.join(f.root, "controls", "requests", `${request.id}.json`);
+  assert.equal(existsSync(messageFile), priorityMessageVersion === 1,
+    "Legacy interruption must be acknowledged before publishing the message");
   const interruptFile = path.join(f.root, "controls", "requests", `${request.id}-interrupt.json`);
   assert.equal(existsSync(interruptFile), priorityMessageVersion !== 1);
   if (priorityMessageVersion !== 1) {
     const interrupt = readJson(interruptFile);
     assert.equal(interrupt.kind, "interrupt");
     assert.equal(interrupt.taskId, request.taskId);
-    assert.ok(Date.parse(interrupt.createdAt) < Date.parse(message.createdAt));
+    f.controls.submit(request);
+    assert.equal(existsSync(messageFile), false);
     writeJson(path.join(f.root, "controls", "results", `${request.id}-interrupt.json`), {
       result: { status: "accepted" },
     });
@@ -46,6 +83,7 @@ test(`active user input requests priority delivery with daemon support ${priorit
     f.controls.submit(request);
     assert.equal(existsSync(interruptFile), false, "Retry must not interrupt a later turn again");
   }
+  assert.equal(readJson(messageFile).message, request.message);
 });
 
 test("admission rechecks a receipt accepted while refreshing processes", async t => {

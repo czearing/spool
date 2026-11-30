@@ -8,7 +8,7 @@ import type { PageData } from "./page-data";
 const Dashboard = dynamic(() => import("../components/dashboard").then(module => module.Dashboard));
 const ProjectBoard = dynamic(() => import("../components/project-board").then(module => module.ProjectBoard));
 const AgentPromptEditor = dynamic(() => import("../components/agent-prompt-editor").then(module => module.AgentPromptEditor));
-const RunnerPage = dynamic(() => import("../components/runner-overview").then(module => module.RunnerPage));
+const SchedulesPage = dynamic(() => import("../components/schedules-page").then(module => module.SchedulesPage));
 const retainedAgents = 3;
 
 export function PageContent({ data }: { data: PageData }) {
@@ -30,7 +30,7 @@ export function PageContent({ data }: { data: PageData }) {
       <ProjectBoard project={project} items={page.board.items} archived={page.board.archived}
         agents={data.agents} /></>; break;
     case "prompt": content = <AgentPromptEditor key={`${project}:${page.document.id}:${page.document.scope ?? "prompt"}`} project={project} document={page.document} />; break;
-    case "runner": content = <RunnerPage key={`${project}:${page.runner.id}`} project={project} runner={page.runner} />; break;
+    case "schedules": content = <SchedulesPage key={project} project={project} agents={data.agents} />; break;
   }
   return <>{views.map(view => view.page.kind === "agent" && <NavigationSnapshot key={view.page.agent}
     active={page.kind === "agent" && page.agent === view.page.agent} refresh={refresh}>

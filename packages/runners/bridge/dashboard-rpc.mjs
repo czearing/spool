@@ -5,7 +5,7 @@ import { SpoolStore } from "./spool-store.mjs";
 import { createSpoolDashboard } from "./dashboard.mjs";
 import { createMonitorClient, createMonitorHandler } from "./monitor.mjs";
 import { readConfiguration } from "./config.mjs";
-import { runnerNames, runnerSetting } from "./workflow-store.mjs";
+import { agents, keyFor } from "./config.mjs";
 import { runtimeRoot } from "./runtime-root.mjs";
 
 const config = JSON.parse(process.env.SPOOL_RUNNER_CONFIG);
@@ -26,7 +26,7 @@ for await (const line of lines) {
     const request = JSON.parse(line);
     if (["/summary.json", "/jobs.json", "/api/status"].includes(new URL(request.url, "http://localhost").pathname)) {
       const latest = process.env.SPOOL_RUNNER_CONFIG_FILE ? readConfiguration(process.env.SPOOL_RUNNER_CONFIG_FILE) : config;
-      health = await runnerStates(runnerNames(latest).filter(id => runnerSetting(latest, id).enabled), root);
+      health = await runnerStates(Object.keys(agents).filter(id => latest[keyFor(id)]?.enabled), root);
     }
     const result = await new Promise((resolve, reject) => {
       let code = 200, headers = {};

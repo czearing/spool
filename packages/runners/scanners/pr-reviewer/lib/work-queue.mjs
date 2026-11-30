@@ -55,7 +55,6 @@ export function taskBody(pr, attempt = {}, workspace = null) {
   const codespace = ws?.execution?.kind === "codespace";
   const nativeReviewer = attempt.transport === "spool";
   const branch = ws?.branch;
-  const repoRoot = ws?.execution?.kind === "codespace" ? ws.execution.nativeRepoRoot : ws?.repoRoot;
 
   const lines = [
     `Review Azure DevOps pull request #${pr.id}: ${pr.title}`,
@@ -71,14 +70,6 @@ export function taskBody(pr, attempt = {}, workspace = null) {
   ];
   if (nativeReviewer) return lines.join("\n");
 
-  if (branch && repoRoot) {
-    lines.push(
-      "",
-      codespace
-        ? `The branch ${branch} is checked out in your assigned Codespace at the source commit and verified clean. Do not run git checkout, fetch, reset, or clean; proceed directly to review.`
-        : `The branch ${branch} is checked out in ${repoRoot} at the source commit and verified clean. Do not run git checkout, fetch, reset, or clean; proceed directly to code analysis and review. Dependency installation is not implied by checkout readiness.`,
-    );
-  }
   if (ws?.dependencyRepair) lines.push("", `The runner rebuilt the dependency graph for ${ws.dependencyRepair.packages.join(", ")} at the assigned revision. Retry the previously blocked validation against the current artifacts. Do not require a retired dependency solely because stale outputs used to import it.`);
 
   lines.push(

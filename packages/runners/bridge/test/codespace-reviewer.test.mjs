@@ -12,8 +12,6 @@ import { codespaceReviewer, codespaceReviewInUse, codespaceReviewPending } from 
 import { recoveryCommandId } from "../control-identity.mjs";
 import { taskBody } from "../../scanners/pr-reviewer/lib/work-queue.mjs";
 import { createSpoolQueue, renderSpoolTaskPrompt } from "../queue.mjs";
-import { definition } from "../workflow-store.mjs";
-import { createEventPipeline, bindEventQueue, eventPreparer } from "../workflow-event-pipeline.mjs";
 import { createWorkspacePreparer } from "../workspace-preparation.mjs";
 import { runReviewer } from "../../scanners/pr-reviewer/run.mjs";
 import { paperclipReviewerTasks } from "../../scanners/pr-reviewer/lib/task-source.mjs";
@@ -132,68 +130,6 @@ test("draining the runner preserves its live native borrower until normal comple
   assert.equal(recovered, 1);
   assert.equal(closed, 1);
 });
-test("remote review scan releases idle ownership before admitting recovery without a repository-profile output field", t => {
-  const f = fixture(t), agent = "pr-reviewer", session = randomUUID(), id = randomUUID();
-  const profile = path.join(f.root, "codespace.json");
-  writeJson(profile, { purpose: "review", workspace: f.workspace, remoteRoot: "/workspaces/1JS" });
-  const input = { spool_dir: f.root, repository_profile: "1js", codespace_review_config: profile,
-    ado: { organization: "office", project: "Office", repository: "1JS" },
-    copilotProviders: { [agent]: { command: process.execPath, args: ["--config", profile],
-      workingDirectory: "/workspaces/1JS" } },
-    pr_reviewer: { enabled: true, workspace_dir: f.workspace } };
-  writeJson(path.join(f.root, "spool.json"), { copilotProviders: input.copilotProviders });
-  writeJson(path.join(f.root, "controls", "capabilities.json"), {
-    version: 1, interactive: true, statusControl: true, taskControl: true, updatedAt: new Date().toISOString(),
-  });
-  f.put({ id: "original-review", agent, session_id: session,
-    runner_metadata: { runner: "pr-reviewer", preparation: f.preparation },
-    interaction: { phase: "waiting_preparation", chat_return: { status: "completed" },
-      messages: [{ id, text: "Try again", status: "queued" }] } }, "failed");
-  const scanner = `
-    import assert from "node:assert/strict";
-    import fs from "node:fs";
-    import path from "node:path";
-    export async function runReviewer(entry, options) {
-      options.onLifecycle({ observe() {} });
-      await options.wrapScan(async () => {
-        const directory = ${JSON.stringify(path.join(f.root, "controls", "requests"))};
-        const files = fs.existsSync(directory) ? fs.readdirSync(directory) : [];
-        assert.equal(files.length, 1, "Queued retry must be admitted before scanning for another PR");
-        assert.equal(JSON.parse(fs.readFileSync(path.join(directory, files[0]))).taskId, "original-review");
-        assert.equal(await options.isBusy(), true, "Pending original input must prevent a new borrowed preparation");
-        return {};
-      });
-    }
-  `;
-  const script = `
-    import { registerHooks } from "node:module";
-    registerHooks({ load(url, context, next) {
-      if (url.endsWith("/scanners/pr-reviewer/run.mjs")) return { format: "module", shortCircuit: true,
-        source: ${JSON.stringify(scanner)} };
-      if (url.endsWith("/bridge/codespace-reviewer.mjs")) return { format: "module", shortCircuit: true,
-        source: 'export * from ' + JSON.stringify(url + "?actual") + ';' +
-          'import {codespaceReviewer as actual} from ' + JSON.stringify(url + "?actual") + ';' +
-          'export function codespaceReviewer(...args) { const reviewer = actual(...args), dispose = reviewer.dispose;' +
-          'reviewer.dispose = async () => { await dispose(); globalThis.idleReviewOwnershipReleased = true; }; return reviewer; }' };
-      if (url.endsWith("/bridge/monitor-controls.mjs")) return { format: "module", shortCircuit: true,
-        source: 'export * from ' + JSON.stringify(url + "?actual") + ';' +
-          'import assert from "node:assert/strict"; import {createMonitorControls as actual} from ' +
-          JSON.stringify(url + "?actual") + ';' +
-          'export function createMonitorControls(...args) { const controls = actual(...args), jobs = controls.jobs;' +
-          'controls.jobs = async () => { assert.equal(globalThis.idleReviewOwnershipReleased, true,' +
-          '"Release idle reviewer ownership before attempting an independent continuation"); return jobs(); }; return controls; }' };
-      return next(url, context);
-    } });
-    process.argv.push("--watch", "--service");
-    const { run } = await import(${JSON.stringify(new URL("../run.mjs", import.meta.url).href)});
-    await run("pr-reviewer", new URL(${JSON.stringify(pathToFileURL(path.join(f.root, "run.mjs")).href)}),
-      undefined, ${JSON.stringify(input)});
-  `;
-  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
-    encoding: "utf8", windowsHide: true, timeout: 15000,
-  });
-  assert.equal(result.status, 0, `${result.error || ""}\n${result.stderr}`);
-});
 test("remote handoff keeps connection and task-delivery instructions out of the PR prompt", async t => {
   const f = fixture(t);
   const prepared = { ready: true, repoRoot: f.workspace, commit: "a".repeat(40), branch: "review/pr-1-aaaa",
@@ -241,10 +177,6 @@ for (const succeeds of [true, false]) {
       ado: { organization: "office", project: "Office", repository: "1JS", author_account: "fixture@example.invalid" },
       pr_reviewer: { enabled: true, agent, workspace_dir: f.workspace } };
     const { config } = configure(input, "pr-reviewer", f.root);
-    const workflow = definition(input, "pr-reviewer");
-    const bohemia = definition({ ...input, pr_reviewer: { ...input.pr_reviewer, agent: "pr-reviewer" } }, "pr-reviewer");
-    assert.deepEqual(workflow.nodes.map(node => ({ ...node, ...(node.agent ? { agent: "pr-reviewer" } : {}) })), bohemia.nodes);
-    assert.deepEqual(workflow.edges, bohemia.edges);
     let preparations = 0, verifications = 0, freshReads = 0;
     const prepared = { ready: true, repoRoot: f.workspace, branch: "review/pr-123-aaaaaaaaaaaa",
       commit: sha, sourceCommit: sha, preparationKind: "repository-prepare",
@@ -272,9 +204,6 @@ for (const succeeds of [true, false]) {
     t.after(() => remote.dispose());
     const queue = createSpoolQueue(f.store, { agent, workspace: f.workspace, runner: "pr-reviewer" });
     const call = async () => assert.fail("Codespace preparation must not call local Bohemia commands");
-    const pipeline = createEventPipeline(workflow, { store: f.store, runtime: config.runtimeDirectory, call,
-      verifyPreparation: value => remote.verify(value) });
-    bindEventQueue(queue, pipeline);
     const prepare = createWorkspacePreparer({ store: f.store, queue, agent, workspace: f.workspace, call,
       prepare: options => remote.prepare(options) });
     const pr = { id: "123", repository: "1JS", title: "Fixture", sourceCommit: sha,
@@ -286,8 +215,11 @@ for (const succeeds of [true, false]) {
         if (flags?.fresh) freshReads++;
         return { detected: [{ ...pr }], eligible: [{ ...pr }] };
       },
-      prepareWorkspace: eventPreparer(pipeline, prepare, f.workspace),
-      wrapScan: async scan => { try { return await scan(); } finally { pipeline.completeScan(); } },
+      prepareWorkspace: async options => {
+        const prepared = await prepare(options);
+        await remote.verify(prepared);
+        return prepared;
+      },
     };
     const scan = () => runReviewer(pathToFileURL(path.join(f.root, "run.mjs")), options);
     await scan();

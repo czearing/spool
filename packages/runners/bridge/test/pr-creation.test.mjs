@@ -365,7 +365,7 @@ test("an activated reserved creator keeps its verified original session after na
   assert.equal(owner.sessionId, f.context.sessionId);
   assert.equal(owner.deferred, false);
   for (const mismatch of [{ providerToken: "spool-provider-wrong" }, { sessionId: randomUUID() },
-    { agent: "spelling" }, { taskId: "another-task" }]) {
+    { agent: "spelling" }, { taskId: "another-task" }, { projectRoot: path.join(f.root, "other") }]) {
     writeJson(contextFile, { ...context, ...mismatch });
     assert.throws(() => resolveSpoolCreator(f.store, pr), /saved execution identity/);
   }

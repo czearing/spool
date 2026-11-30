@@ -8,11 +8,6 @@ import { createSpoolQueue } from "../queue.mjs";
 import { readJson, writeJson } from "../spool-store.mjs";
 import { withAdmission } from "../admission.mjs";
 import { configure } from "../config.mjs";
-import { eventConfiguration } from "../workflow-event-config.mjs";
-import { createEventPipeline, bindEventQueue, eventPreparer } from "../workflow-event-pipeline.mjs";
-import { eventRecipe, validateWorkflow } from "@spool/workflow";
-import { inspectWorkflow } from "../workflow-inspection.mjs";
-import { runnerDetails } from "../runner-details.mjs";
 
 const pr = id => ({ id: String(id), status: "active", branch: `user/calebzearing/new-office-production-perf-${id}` });
 function setup(t, options = {}) {
@@ -132,28 +127,16 @@ test("concurrent recurring runners share perf admission rather than reserving a 
   assert.equal(f.store.tasks().length, 1);
   assert.equal(f.calls.length, 1);
 });
-test("the custom integration config, preview and real event pipeline preserve the exact prompt and preparation receipt", async t => {
-  const f = setup(t), input = { spool_dir: f.root };
-  const workflow = { id: "new-office-perf", name: "New Office performance", kind: "custom", enabled: true,
-    workspace: f.workspace, intervalSeconds: 60, ...eventRecipe("perf", { agent: "perf", maxOpenPrs: 3 }) };
-  validateWorkflow(workflow);
-  const { config } = configure(eventConfiguration(input, workflow), "perf", f.root);
+test("repository tools preserve the exact perf prompt and preparation receipt without a graph", async t => {
+  const f = setup(t), input = { spool_dir: f.root, perf: { enabled: true, workspace_dir: f.workspace } };
+  const { config } = configure(input, "perf", f.root);
   assert.equal(config.maxOpenPrs, 3);
-  assert.equal(runnerDetails({ runner: workflow.id }, workflow, f.runtime).repository.mode, "on-demand");
-  const preview = await inspectWorkflow(input, workflow);
-  assert.equal(preview.inspection[workflow.nodes.at(-1).id].prompt, performanceDiscoveryPrompt());
-  const pipeline = createEventPipeline(workflow, { store: f.store, runtime: f.runtime,
-    verifyPreparation: async prepared => assert.equal(prepared.repoRoot, f.workspace) });
-  bindEventQueue(f.queue, pipeline);
   const scan = createPerformanceScan({ store: f.store, config, queue: f.queue, workspace: f.workspace,
-    runtime: f.runtime, prepare: eventPreparer(pipeline, f.prepare, f.workspace), listPullRequests: async () => [] });
+    runtime: f.runtime, prepare: f.prepare, listPullRequests: async () => [] });
   const result = await scan();
   assert.equal(f.store.task(result.taskId).prompt, performanceDiscoveryPrompt());
   assert.equal(f.store.metadata(result.taskId).preparation.ready, true);
-  const altered = structuredClone(workflow); altered.nodes.at(-1).prompt += "\nDo something else.";
-  assert.throws(() => validateWorkflow(altered), /one-sentence/);
-  const over = structuredClone(workflow); over.nodes[0].maxOpenPrs = "4";
-  assert.throws(() => validateWorkflow(over), /1 to 3/);
+  assert.throws(() => configure({ ...input, perf: { ...input.perf, parameters: { maxOpenPrs: 4 } } }, "perf", f.root), /1 to 3/);
 });
 test("1JS native performance dispatch preserves Library prompt and provenance without repository preparation", async t => {
   const f = setup(t);
@@ -161,28 +144,19 @@ test("1JS native performance dispatch preserves Library prompt and provenance wi
     perf: { command: "node", workingDirectory: "/workspaces/1JS" },
   } });
   const input = { spool_dir: f.root, repository_profile: "1js", agent_workspaces: { perf: f.workspace },
+    perf: { enabled: true, workspace_dir: f.workspace },
     ado: { organization: "office", project: "Office", repository: "1JS", project_id: "project-id",
       author_account: "owner@example.test", creator_id: "creator-id" } };
-  const workflow = { id: "library-perf", name: "Library performance", kind: "custom", enabled: true,
-    workspace: f.workspace, intervalSeconds: 60, ...eventRecipe("perf", { agent: "perf", maxOpenPrs: 3 }) };
-  workflow.nodes = workflow.nodes.filter(node => node.operation !== "prepare-event");
-  workflow.edges = [{ id: "assign-edge", source: workflow.nodes[0].id, target: workflow.nodes[1].id }];
-  validateWorkflow(workflow);
-  const { config } = configure(eventConfiguration(input, workflow), "perf", f.root);
+  const { config } = configure(input, "perf", f.root);
   assert.equal(config.repositoryProfile, "1js");
   assert.equal(config.baseBranch, "main");
   assert.deepEqual(config.legacyBranchPrefixes, ["library-production-perf-"]);
-  const preview = await inspectWorkflow(input, workflow);
   const prompt = discoveryPromptForLibrary();
-  assert.equal(preview.inspection[workflow.nodes.at(-1).id].prompt, prompt);
-  const pipeline = createEventPipeline(workflow, { store: f.store, runtime: f.runtime,
-    verifyPreparation: async () => assert.fail("Native agent owns repository preparation") });
   const queue = createSpoolQueue(f.store, { agent: "perf", workspace: f.workspace, runner: "perf",
-    identity: workflow.id, verbatimPrompt: true, nativeDispatch: true });
+    identity: "library-perf", verbatimPrompt: true, nativeDispatch: true });
   assert.throws(() => queue.setPreparation(f.preparation), /does not prepare/);
   await assert.rejects(f.queue.createIssue({ assigneeAgentId: "perf", title: "Unprepared", description: "Unprepared" }),
     /requires successful Bohemia preparation/);
-  bindEventQueue(queue, pipeline);
   const scan = createPerformanceScan({ store: f.store, config, queue, workspace: f.workspace,
     runtime: f.runtime, prepare: async () => assert.fail("No host preparation"),
     listPullRequests: async () => [] });
@@ -198,7 +172,7 @@ test("1JS native performance dispatch preserves Library prompt and provenance wi
   assert.equal((await scan()).dispatched, 1);
   const unassigned = structuredClone(input);
   unassigned.agent_workspaces.perf = f.root;
-  assert.throws(() => configure(eventConfiguration(unassigned, workflow), "perf", f.root), /assigned native/);
+  assert.throws(() => configure(unassigned, "perf", f.root), /assigned native/);
 });
 function discoveryPromptForLibrary() {
   return "Find and implement a massively performance boosting improvement that is safe in midgard/packages/library-module-exp-homepage/src/unified-library or its shared dependencies, not the standalone TanStack app. Keep it distinct from existing open PRs, proving a real production cost reduction and preserved behavior before publishing. Keep the PR as scoped and small as possible. Prioritize improving initial page load time and verify gains with comparable user-perceived load-time measurements.";

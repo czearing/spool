@@ -6,7 +6,6 @@ import test from "node:test";
 import { proseText, checkRepository, writeReport, createProseChecker } from "../../scanners/spelling/check.mjs";
 import { configure } from "../config.mjs";
 import { createSpellingScan } from "../spelling.mjs";
-import { runnerSnapshot } from "../runner-snapshot.mjs";
 import { fixture } from "./fixtures.mjs";
 
 test("Markdown inventory excludes code, links, HTML and frontmatter", () => {
@@ -572,6 +571,21 @@ test("acronym casing does not override declared repository vocabulary", async ()
   } finally { await checker.dispose(); }
 });
 
+test("shared component prose acronyms preserve identifiers and code examples", async () => {
+  const checker = await createProseChecker();
+  try {
+    const checked = await checker.check("packages/a/src/a.ts",
+      "// The UX displays a URL with a missspelled label.\n" +
+      "// Component-specific attribution ux data belongs to the page url.\n" +
+      "// Keep host-ux, url(), and `ux` unchanged.\n" +
+      "export const ux = 'url';\n");
+    assert.deepEqual(checked.issues.filter(issue => issue.kind === "spelling")
+      .map(issue => [issue.line, issue.word, issue.suggestions]),
+    [[2, "ux", ["UX"]], [2, "url", ["URL"]], [1, "missspelled", ["misspelled"]]]);
+    assert.equal(checked.review.length, 0);
+  } finally { await checker.dispose(); }
+});
+
 test("Canvas HTML articles require casing evidence and never override declared html vocabulary", async () => {
   const checker = await createProseChecker(["html"]);
   try {
@@ -689,11 +703,4 @@ test("failed refresh or active workspace cannot publish a report or dispatch wor
   await assert.rejects(f.make()(), /owned by an active task/);
   assert.equal(f.calls.length, 0);
   assert.equal(f.store.tasks().length, 1);
-});
-
-test("Spelling still appears in the existing dashboard without an agent definition", async t => {
-  const f = reportFixture(t);
-  const result = await runnerSnapshot(f.input, f.root, path.join(f.root, "runners"));
-  assert.equal(result.runners[0].id, "spelling");
-  assert.equal(result.runners[0].intervalSeconds, 86400);
 });

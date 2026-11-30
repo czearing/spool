@@ -3,6 +3,7 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
 const worker = fileURLToPath(new URL("./worker.mjs", import.meta.url));
+const feedbackOnly = process.argv.includes("--pr-feedback");
 const write = message => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const pending = new Set();
 const lifecycles = new Map();
@@ -20,6 +21,19 @@ async function handle(request) {
   if (request.method === "ping") return write({ id: request.id, result: {} });
   if (!["tools/list", "tools/call"].includes(request.method))
     return write({ id: request.id, error: { code: -32601, message: `Unknown method: ${request.method}` } });
+  if (feedbackOnly) {
+    try {
+      const { feedbackTool, getPrFeedback } = await import("./pr-feedback.mjs");
+      if (request.method === "tools/list") return write({ id: request.id, result: { tools: [feedbackTool] } });
+      if (request.params?.name !== feedbackTool.name) throw new Error("Unknown PR feedback tool");
+      const result = await getPrFeedback(request.params.arguments);
+      return write({ id: request.id, result: {
+        content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result,
+      } });
+    } catch (error) {
+      return write({ id: request.id, result: { isError: true, content: [{ type: "text", text: error.message }] } });
+    }
+  }
   const progressToken = request.params?._meta?.progressToken;
   const started = Date.now();
   const timer = progressToken === undefined || request.params?.arguments?.repo === "bohemia" ? null : setInterval(() => write({

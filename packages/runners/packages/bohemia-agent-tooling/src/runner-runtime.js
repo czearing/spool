@@ -47,6 +47,25 @@ export async function runManagedRunner(entryUrl, initialize) {
   let wakeController, wakePending = false;
   const wake = () => { wakePending = true; wakeController?.abort(); };
   let status;
+  let statusRetry, statusWriteFailed = false;
+  const persistStatus = () => {
+    clearTimeout(statusRetry);
+    statusRetry = undefined;
+    try {
+      writeRunnerJson(paths.statusFile, status);
+      if (statusWriteFailed) console.error("Runner status publication recovered.");
+      statusWriteFailed = false;
+    } catch (error) {
+      if (!["EPERM", "EBUSY"].includes(error.code)) throw error;
+      // Status is telemetry, not a prerequisite for preparing or handing off work.
+      if (!statusWriteFailed) console.error(`Runner status publication deferred: ${error.message}`);
+      statusWriteFailed = true;
+      statusRetry = setTimeout(() => {
+        try { persistStatus(); }
+        catch (retryError) { console.error(`Runner status publication failed: ${retryError.message}`); }
+      }, 1000).unref();
+    }
+  };
   let stopping = false;
   const stop = () => { stopping = true; controller.abort(); };
   const lock = net.createServer({ allowHalfOpen: true }, socket => {
@@ -94,7 +113,7 @@ export async function runManagedRunner(entryUrl, initialize) {
       phase: error ? "degraded" : "ready",
     };
     delete status.error;
-    writeRunnerJson(paths.statusFile, status);
+    persistStatus();
     return status;
   };
   const fail = (error, extra = {}) => publish({
@@ -112,13 +131,13 @@ export async function runManagedRunner(entryUrl, initialize) {
     delete status.blocked;
     delete status.staleSince;
     writeRunnerJson(paths.pidFile, { pid: process.pid, entry, instanceId, startedAt });
-    writeRunnerJson(paths.statusFile, status);
+    persistStatus();
     await initialize({
-      directory, runtime: paths.runtime, publish, fail, stop, wake,
+      directory, runtime: paths.runtime, publish, fail, stop, wake, signal: controller.signal,
       get status() { return status; },
       observe(update) {
         status = { ...status, ...update };
-        writeRunnerJson(paths.statusFile, status);
+        persistStatus();
       },
       async poll({ scan, onError, intervalMs, jitterMs = 0, once = false }) {
         if (!Number.isFinite(intervalMs) || intervalMs <= 0 ||
@@ -126,7 +145,7 @@ export async function runManagedRunner(entryUrl, initialize) {
         while (!stopping) {
           let waitMs = intervalMs;
           status = { ...status, phase: "scanning", preparation: null, pollSeconds: intervalMs / 1000 };
-          writeRunnerJson(paths.statusFile, status);
+          persistStatus();
           try {
             const update = await scan();
             if (update) publish({ pollSeconds: intervalMs / 1000, ...update });
@@ -155,10 +174,14 @@ export async function runManagedRunner(entryUrl, initialize) {
     for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, stop);
     try {
       if (readRunnerJson(paths.pidFile)?.instanceId === instanceId) {
-        if (status) writeRunnerJson(paths.statusFile, { ...status, phase: "stopped" });
+        if (status) {
+          status = { ...status, phase: "stopped" };
+          persistStatus();
+        }
         clearPidRecord(paths.pidFile);
       }
     } finally {
+      clearTimeout(statusRetry);
       await new Promise((resolve, reject) => lock.close(error => error ? reject(error) : resolve()));
     }
   }

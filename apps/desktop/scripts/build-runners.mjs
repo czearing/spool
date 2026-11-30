@@ -7,7 +7,7 @@ const runtimePaths = ["bridge", "scanners", "packages", "package.json", "node_mo
 const include = file => !file.split(path.sep).some(part =>
   ["test", "tests", "test-runtime", ".runner", ".runner-receipts", ".git", ".pnpm", ".bin", "logs"].includes(part)) &&
   !/\.(?:test|spec)\.[cm]?[jt]s$/.test(file) && !file.endsWith("pnpm-lock.yaml") &&
-  !path.basename(file).startsWith(".env") && !file.endsWith(path.join("packages", "workflow"));
+  !path.basename(file).startsWith(".env");
 
 export async function verifyRunners(root) {
   for (const relative of ["src/index.mjs", "src/worker.mjs", "src/errors.mjs",
@@ -77,7 +77,7 @@ export async function buildRunners({
       if (changed.length)
         throw new Error(`${problem}: ${changed.join(", ")}. The previous bundle was preserved.`);
     }
-    await import(pathToFileURL(path.join(staging, "bridge", "run.mjs")).href);
+    await import(pathToFileURL(path.join(staging, "bridge", "application.mjs")).href);
     await writeFile(path.join(staging, "runtime-manifest.json"), JSON.stringify({ version: 1, files: actual }, null, 2));
     try { await rename(target, previous); saved = true; }
     catch (error) { if (error.code !== "ENOENT") throw error; }

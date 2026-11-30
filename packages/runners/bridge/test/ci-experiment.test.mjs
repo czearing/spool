@@ -12,8 +12,7 @@ import { ciExecutionContext, completeCiExecution } from "../ci-execution.mjs";
 import { reconcileCiExperiment, queueCiValidation, publishAcceptedCiExperiment } from "../ci-experiment.mjs";
 import { prReviewFingerprint, recordCheckedPublication } from "../../packages/bohemia-pr-mcp/src/pr-origin.mjs";
 import { assertCiUpdate } from "../../packages/bohemia-pr-mcp/src/pr-update-guard.mjs";
-import { eventRecipe } from "@spool/workflow";
-import { runnerEngine } from "../native-supervisor.mjs";
+import { runnerEngine } from "../engine-path.mjs";
 import { readPublication } from "../../packages/bohemia-agent-tooling/src/publications.js";
 
 function setup(t) {
@@ -376,7 +375,7 @@ test("actual CI helper CLI validates without an unsettled circular top-level awa
     receiptDirectory: path.join(f.store.records, "native-creators") });
   writeJson(path.join(f.root, ".runner", "automation", "spool-runners.json"), {
     spool_dir: f.root, custom_runners: { ci: { id: "ci", name: "CI", kind: "custom", enabled: true,
-      workspace: f.workspace, intervalSeconds: 60, ...eventRecipe("ci", { agent: "ci" }) } },
+      workspace: f.workspace, intervalSeconds: 60 } },
   });
   const result = spawnSync(process.execPath, [fileURLToPath(new URL("../ci-job.mjs", import.meta.url)),
     "validate", "--spool-root", f.root, "--task-id", f.taskId], {

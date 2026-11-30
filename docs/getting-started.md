@@ -53,25 +53,48 @@ An accepted message is not necessarily delivered yet. Work may wait for an
 occupied agent slot, workspace preparation, or a paused task. Inspect its state
 and reported error instead of sending duplicate requests.
 
-## Experimental runners
+## Scheduled tasks
 
-Runner automation is behind an opt-in flight and **off by default**, including
-previously saved, enabled runner configurations. Runner navigation, live status,
-API operations, and automation supervisors stay disabled until explicitly enabled.
-Normal agent conversations and message recovery do not depend on this flight.
+Open **Scheduled tasks** and choose **New scheduled task**. Select an existing
+agent, enter the complete prompt and an existing absolute working folder, and
+choose Manual, an interval in minutes, Daily, Weekdays, or Weekly. Calendar
+schedules use the computer's local time. No feature flag or workflow graph is
+required.
 
-To opt in for a development launch:
+Use **Run now**, **Pause**/**Resume**, **Edit**, or **Delete** on a saved task.
+Recent runs link to ordinary agent conversations. Every run starts a fresh
+session with the agent's configured model, instructions, and permission policy.
+The scheduler does not change branches, install dependencies, or grant extra
+permissions.
+
+Execution is local: the computer must be awake. Once started, the project daemon
+continues after the desktop window closes. On wake or restart, only the latest
+missed occurrence within seven days is eligible. A queued or running occurrence
+prevents overlap; skipped occurrences are not replayed. Pausing stops future
+runs, not active work. Resuming starts a new schedule from the current time.
+Deleting a schedule preserves its tasks and conversations.
+
+Legacy workflow files remain untouched for reference, but graphs, webhook
+triggers, and scanner workers are no longer launched. Recreate wanted automation
+as scheduled prompts; integration-specific graphs are not silently converted.
+An older live daemon is never stopped automatically to enable scheduling.
+
+For integrations, `spool --root <project> schedules` accepts one JSON request on
+stdin and returns JSON on stdout. Operations are `list`, `create`, `update`,
+`delete`, and `run`. Create and Run require stable UUID `requestId` values for
+safe retries; Update and Delete require the saved `revision`. For example:
 
 ```powershell
-$env:SPOOL_ENABLE_RUNNERS = "1"
-pnpm dev
+'{"operation":"list"}' | spool --root C:\Projects\my-project schedules
 ```
 
-Only the exact value `1` enables the flight. Launching the installed application
-from an environment with this variable also opts it in. Remove the variable and
-reopen the application to opt out. The detached host drains automation before
-applying a changed flight; this does not terminate project agents or erase saved
-runner settings.
+Create accepts a `draft` containing `name`, `agent`, `prompt`, `workspace`,
+`enabled`, and `timing`. Timing is `{"kind":"manual"}`,
+`{"kind":"interval","minutes":60}`,
+`{"kind":"daily","time":"09:00","weekdays":false}`, or
+`{"kind":"weekly","time":"09:00","weekday":0}` (Monday is 0).
+The desktop starts the daemon when enabling a schedule; CLI integrations must
+start `spool --root <project> daemon --detach` themselves.
 
 ## Know what keeps running
 

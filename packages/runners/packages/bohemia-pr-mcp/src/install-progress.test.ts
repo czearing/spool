@@ -20,25 +20,35 @@ test("Windows pnpm restores prefer hardlinks without changing the CI command or 
   const step = { command: "pnpm install --frozen-lockfile", env: {} };
   const env = installEnvironment(f.root, step, {}, "win32");
   expect(env.pnpm_config_package_import_method).toBe("hardlink");
+  expect(env.pnpm_config_modules_cache_max_age).toBe("129600");
   expect(env.CI).toBe("true");
   expect(env.pnpm_config_verify_store_integrity).toBeUndefined();
   expect(env.pnpm_config_ignore_scripts).toBeUndefined();
   expect(env.pnpm_config_offline).toBeUndefined();
   expect(step.command).toBe("pnpm install --frozen-lockfile");
   expect(installEnvironment(f.root, step, {}, "linux").pnpm_config_package_import_method).toBeUndefined();
+  expect(installEnvironment(f.root, step, {}, "linux").pnpm_config_modules_cache_max_age).toBeUndefined();
 });
 
 test("explicit environment and repository import policies are preserved", () => {
   const f = fixture(), step = { command: "pnpm install", env: {} };
-  const env = installEnvironment(f.root, step, { PNPM_CONFIG_PACKAGE_IMPORT_METHOD: "copy" }, "win32");
+  const env = installEnvironment(f.root, step, {
+    PNPM_CONFIG_PACKAGE_IMPORT_METHOD: "copy", PNPM_CONFIG_MODULES_CACHE_MAX_AGE: "0",
+  }, "win32");
   expect(env.PNPM_CONFIG_PACKAGE_IMPORT_METHOD).toBe("copy");
   expect(env.pnpm_config_package_import_method).toBeUndefined();
-  const override = installEnvironment(f.root, { ...step, env: { PNPM_CONFIG_PACKAGE_IMPORT_METHOD: "clone" } },
-    { pnpm_config_package_import_method: "copy" }, "win32");
+  expect(env.PNPM_CONFIG_MODULES_CACHE_MAX_AGE).toBe("0");
+  expect(env.pnpm_config_modules_cache_max_age).toBeUndefined();
+  const override = installEnvironment(f.root, { ...step, env: {
+    PNPM_CONFIG_PACKAGE_IMPORT_METHOD: "clone", PNPM_CONFIG_MODULES_CACHE_MAX_AGE: "60",
+  } }, { pnpm_config_package_import_method: "copy", pnpm_config_modules_cache_max_age: "0" }, "win32");
   expect(override.PNPM_CONFIG_PACKAGE_IMPORT_METHOD).toBe("clone");
   expect(override.pnpm_config_package_import_method).toBeUndefined();
-  fs.writeFileSync(path.join(f.root, "pnpm-workspace.yaml"), "packageImportMethod: copy\n");
+  expect(override.PNPM_CONFIG_MODULES_CACHE_MAX_AGE).toBe("60");
+  expect(override.pnpm_config_modules_cache_max_age).toBeUndefined();
+  fs.writeFileSync(path.join(f.root, "pnpm-workspace.yaml"), "packageImportMethod: copy\nmodulesCacheMaxAge: 0\n");
   expect(installEnvironment(f.root, step, {}, "win32").pnpm_config_package_import_method).toBeUndefined();
+  expect(installEnvironment(f.root, step, {}, "win32").pnpm_config_modules_cache_max_age).toBeUndefined();
   fs.writeFileSync(path.join(f.root, "pnpm-workspace.yaml"), "packageImportMethod: [");
   expect(() => installEnvironment(f.root, step, {}, "win32")).toThrow();
 });

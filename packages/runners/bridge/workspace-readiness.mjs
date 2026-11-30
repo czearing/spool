@@ -68,7 +68,7 @@ export function createWorkspaceReadiness(store, {
     const { CodespaceReview } = await import("../packages/repository-mcp/src/codespaces/review.mjs");
     return new CodespaceReview(configFile).readPr(id);
   },
-  verify = async prepared => (await import("./workflow-workspace.mjs")).verifyEventWorkspace(prepared),
+  verify = async prepared => (await import("./workspace-verification.mjs")).verifyEventWorkspace(prepared),
   alive = pid => {
     try { process.kill(pid, 0); return true; }
     catch (error) { if (error.code === "ESRCH") return false; throw error; }

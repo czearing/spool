@@ -7,7 +7,6 @@ import { createQueue } from "./queue.mjs";
 import { taskPullRequestId, taskSourceCommit, reviewTasksFromIssues } from "./task-source.mjs";
 import { failedReviewRetry, reviewAdmission, reviewPhase, reviewTaskKey } from "./reviewer-status.mjs";
 import { deferReview, queuedReviews, retryAttempt, taskBody } from "./work-queue.mjs";
-import { prepareReviewWorkspace } from "./workspace.mjs";
 import { needsDependencyRepair } from "./dependency-repair.mjs";
 
 /**
@@ -94,7 +93,7 @@ export async function deliverQueuedWork(config, options = {}) {
         }
         let workspace;
         try {
-          workspace = await (options.prepareWorkspace || prepareReviewWorkspace)({
+          workspace = await options.prepareWorkspace?.({
             repoRoot: config.repoRoot, prId: pr.id, sourceCommit: pr.sourceCommit,
             ...(pr.targetCommit ? { targetCommit: pr.targetCommit } : {}),
             ...(retry ? { eventAttempt: retry.retryUpdatedAt } : {}),
@@ -109,10 +108,10 @@ export async function deliverQueuedWork(config, options = {}) {
           await options.activity?.("workspace_prep_failed", { pr: `${pr.repository}#${pr.id}`, error: error.message });
           throw error;
         }
-        if (!workspace?.branch || workspace.repoRoot !== config.repoRoot || workspace.sourceCommit !== pr.sourceCommit) {
+        if (options.prepareWorkspace && (!workspace?.branch || workspace.repoRoot !== config.repoRoot || workspace.sourceCommit !== pr.sourceCommit)) {
           throw new Error("Reviewer preparation did not confirm the requested workspace and source revision");
         }
-        await options.activity?.("workspace_prepared", {
+        if (workspace) await options.activity?.("workspace_prepared", {
           pr: `${pr.repository}#${pr.id}`, branch: workspace.branch, repoRoot: workspace.repoRoot,
         });
         if (await options.isReviewerBusy()) break;

@@ -198,96 +198,22 @@ test("message controls ignore temporary writes but wake for the published JSON r
   } finally { await service.stop(); }
 });
 
-test("isolates malformed configuration, recovers when repaired, and records shutdown", async t => {
-  const { projects: [broken, healthy], registry, status } = fixture(t);
-  writeFileSync(broken.config, "{invalid");
-  const application = await startApplicationRunners(registry, { runnersEnabled: true });
+test("legacy workflow files are neither parsed, rewritten, nor executed", async t => {
+  const { projects: [broken, healthy], registry } = fixture(t);
+  writeFileSync(broken.config, "{invalid legacy data");
+  writeFileSync(healthy.config, JSON.stringify({ custom_runners: { dangerous: {
+    enabled: true, nodes: [{ kind: "command", command: "throw 'Do not execute legacy graphs'" }],
+  } } }));
+  const saved = readFileSync(healthy.config, "utf8");
+  const application = await startApplicationRunners(registry);
   t.after(() => application.stop());
-  assert.equal(status(broken).state, "error");
-  assert.equal(status(healthy).state, "running");
-  const unchanged = statSync(healthy.service).mtimeMs;
-  writeRunnerJson(broken.config, { spool_dir: healthy.root, custom_runners: {} });
-  await until(() => status(broken).error?.includes("another project"));
-  writeRunnerJson(broken.config, { spool_dir: broken.root, custom_runners: {} });
-  await until(() => status(broken).state === "running");
-  writeRunnerJson(healthy.config, { spool_dir: healthy.root, custom_runners: {} });
-  await new Promise(resolve => setTimeout(resolve, 200));
-  assert.equal(statSync(healthy.service).mtimeMs, unchanged, "unchanged status must not generate more UI events");
   await Promise.all([application.stop(), application.stop()]);
-  assert.equal(status(broken).state, "stopped");
-  assert.equal(status(healthy).state, "stopped");
+  assert.equal(readFileSync(broken.config, "utf8"), "{invalid legacy data");
+  assert.equal(readFileSync(healthy.config, "utf8"), saved);
+  assert.deepEqual(readdirSync(healthy.runtime), ["spool-runners.json"]);
 });
 
-test("drains removed projects and starts new ones without restarting the application", async t => {
-  const { projects: [first, second], registry, register, status } = fixture(t);
-  register([first]);
-  const application = await startApplicationRunners(registry, { runnersEnabled: true });
-  t.after(() => application.stop());
-  register([second]);
-  await until(() => {
-    try { return status(second).state === "running" && status(first).state === "stopped"; }
-    catch (error) { if (error.code === "ENOENT") return false; throw error; }
-  });
-  register([second, { ...second, root: path.join(second.root, ".") }]);
-  await new Promise(resolve => setTimeout(resolve, 200));
-  assert.equal(status(second).state, "running");
-  await application.stop();
-  assert.equal(status(second).state, "stopped");
-});
-
-test("an unavailable project directory does not prevent healthy runners from starting", async t => {
-  const { projects: [missing, healthy], registry, register, status } = fixture(t);
-  rmSync(missing.root, { recursive: true });
-  const errors = [];
-  t.mock.method(console, "error", (...args) => errors.push(args));
-  const application = await startApplicationRunners(registry, { runnersEnabled: true });
-  t.after(() => application.stop());
-  assert.equal(status(healthy).state, "running");
-  assert.equal(errors.length, 1, errors.map(args => args.map(value => value?.stack || value).join(" ")).join("\n"));
-  assert.match(errors[0][0], /Cannot start runners for project/);
-  assert.equal(errors[0][1].code, "ENOENT");
-  mkdirSync(missing.root);
-  register([missing, healthy]);
-  await until(() => {
-    try { return status(missing).state === "running"; }
-    catch (error) { if (error.code === "ENOENT") return false; throw error; }
-  });
-  assert.equal(errors.length, 1, "unchanged startup failures must be reported once, without preventing recovery");
-});
-
-test("status-file write failures are reported without terminating application-owned runners", async t => {
-  const { projects: [blocked, healthy], registry, status } = fixture(t);
-  mkdirSync(blocked.service);
-  const errors = [];
-  t.mock.method(console, "error", (...args) => errors.push(args));
-  const application = await startApplicationRunners(registry, { runnersEnabled: true });
-  t.after(() => application.stop());
-  assert.equal(status(healthy).state, "running");
-  assert.ok(errors.some(([message]) => message.includes("Cannot write runner service status")));
-  await application.stop();
-  assert.equal(status(healthy).state, "stopped");
-});
-
-test("native engine startup failures release project ownership and allow a later retry", async t => {
-  const { projects: [project], registry, register, status } = fixture(t);
-  register([project]);
-  t.mock.method(console, "error", () => {});
-  const previous = process.env.SPOOL_RUNNER_ENGINE;
-  process.env.SPOOL_RUNNER_ENGINE = path.join(project.root, "missing-engine.exe");
-  let failed;
-  try { failed = await startApplicationRunners(registry, { runnersEnabled: true }); }
-  finally {
-    if (previous === undefined) delete process.env.SPOOL_RUNNER_ENGINE;
-    else process.env.SPOOL_RUNNER_ENGINE = previous;
-  }
-  await failed.stop();
-  assert.equal(status(project).state, "error");
-  const recovered = await startApplicationRunners(registry, { runnersEnabled: true });
-  t.after(() => recovered.stop());
-  assert.equal(status(project).state, "running");
-});
-
-test("the runners flight defaults off without disabling desktop message recovery or workspace admission", async t => {
+test("simple schedules preserve independent message recovery and workspace admission", async t => {
   t.mock.method(SpoolStore.prototype, "tasks", () => {
     throw new Error("Message history must not be read on the desktop event loop");
   });

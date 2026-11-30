@@ -57,12 +57,17 @@ test("one scan resumes independent original creators but never overlaps a busy c
     branch: pr.branch, taskId, agent, workspace: cwd, sessionId });
   writeJson(registryFile, registry);
   const prepared = [];
+  const observed = { dispatched: 42, holding: "Previous identity mismatch", lastError: "Previous scan failed" };
   const scan = await createUpdater({ store: f.store, config: f.config, agent: "pr-updater",
     workspace: f.workspace, runtime: f.config.runtimeDirectory, preparationEvidence: () => "routing-fixture",
+    observe: update => Object.assign(observed, update),
     ado: { async listOwnPullRequests() { return [f.pr, second, third]; },
       async getPullRequest(_config, id) { return [f.pr, second, third].find(pr => pr.id === id); },
       async listThreads() { return []; }, async listBuilds() { return []; } },
     callBohemia: async (_name, args) => {
+      assert.equal(observed.holding, null);
+      assert.equal(observed.lastError, null);
+      assert.equal(observed.dispatched, prepared.length);
       prepared.push(args.repoRoot);
       return { ready: true, repoRoot: args.repoRoot, branch: args.branch, commit: "b".repeat(40) };
     },
@@ -70,6 +75,7 @@ test("one scan resumes independent original creators but never overlaps a busy c
 
   const result = await scan();
   assert.equal(result.dispatched, 2);
+  assert.equal(observed.dispatched, 2);
   assert.deepEqual(prepared, [f.workspace, workspace]);
   assert.equal(f.store.task(f.taskId).session_id, f.session);
   assert.equal(f.store.task("second-owner").status, "completed");

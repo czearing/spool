@@ -22,20 +22,20 @@ async function ready(root: string) {
   }
   return true;
 }
-export async function ensureTaskRuntime(root: string): Promise<void> {
-  if (process.env.SPOOL_DESKTOP_TASK_RUNTIME !== "1") return;
+export async function ensureTaskRuntime(root: string, binary?: string): Promise<void> {
+  if (!binary && process.env.SPOOL_DESKTOP_TASK_RUNTIME !== "1") return;
   root = await realpath(root);
   const key = process.platform === "win32" ? root.toLowerCase() : root;
   const pending = starting.get(key);
   if (pending) return pending;
-  const result = start(root);
+  const result = start(root, binary);
   starting.set(key, result);
   try { await result; }
   finally { if (starting.get(key) === result) starting.delete(key); }
 }
-async function start(root: string) {
+async function start(root: string, suppliedBinary?: string) {
   if (await ready(root)) return;
-  const binary = process.env.SPOOL_AGENT_BINARY;
+  const binary = suppliedBinary ?? process.env.SPOOL_AGENT_BINARY;
   if (!binary) throw new TaskSubmissionError("The bundled Spool task runtime is unavailable. Check the server log.", 503);
   try {
     await execute(binary, ["--root", root, "daemon", "--detach"], {
